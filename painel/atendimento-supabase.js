@@ -62,6 +62,14 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
     async enviar(conversaId, texto, sugestaoId, indice) {
       return chamar('enviar', { conversa_id: conversaId, texto, sugestao_id: sugestaoId, sugestao_indice: indice });
     },
+    // Avisos de utilidade ligados pelo gestor (aprovados na Meta).
+    async modelos() {
+      return checar(await sb.from('modelo_mensagem')
+        .select('nome, titulo, quando_usar, corpo, variaveis, observacao').eq('ativo', true).order('titulo'));
+    },
+    async enviarModelo(conversaId, modelo, variaveis) {
+      return chamar('enviar', { conversa_id: conversaId, modelo, variaveis });
+    },
     async marcarUsada(sugestaoId, indice) {
       if (sugestaoId) checar(await sb.from('sugestao').update({ usada_indice: indice }).eq('id', sugestaoId));
     },

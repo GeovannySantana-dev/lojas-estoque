@@ -1,7 +1,8 @@
 // Envia pelo painel a resposta que a vendedora escreveu, pela Cloud API oficial da Meta.
 // Quem envia é sempre uma pessoa logada; a IA não chama esta função.
 // Antes de enviar confere, no servidor: conversa da loja de quem pede (RLS), cliente sem opt-out
-// e janela de 24 h aberta (fora dela a Meta só aceita mensagem modelo aprovada).
+// e janela de 24 h aberta (fora dela a Meta só aceita mensagem modelo aprovada; aqui, só de utilidade,
+// ligada por um gestor depois de aprovada, e só para quem já escreveu para a loja).
 // Sem META_ACCESS_TOKEN configurado, recusa (o envio ainda não foi ligado).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -32,13 +33,19 @@ Deno.serve(async (req) => {
   const { data: usuario } = await db.auth.getUser();
   if (!usuario?.user) return resposta({ erro: "sessão inválida" }, 401);
 
-  let corpo: { conversa_id?: unknown; texto?: unknown; sugestao_id?: unknown; sugestao_indice?: unknown };
+  let corpo: {
+    conversa_id?: unknown; texto?: unknown; sugestao_id?: unknown; sugestao_indice?: unknown;
+    modelo?: unknown; variaveis?: unknown;
+  };
   try { corpo = await req.json(); } catch { return resposta({ erro: "corpo inválido" }, 400); }
   const conversaId = Number(corpo.conversa_id);
-  const texto = typeof corpo.texto === "string" ? corpo.texto.trim() : "";
   if (!Number.isInteger(conversaId)) return resposta({ erro: "conversa_id obrigatório" }, 400);
-  if (!texto) return resposta({ erro: "Escreva a mensagem antes de enviar." }, 400);
-  if (texto.length > 4096) return resposta({ erro: "Mensagem longa demais (máximo 4096 caracteres)." }, 400);
+  const nomeModelo = typeof corpo.modelo === "string" && corpo.modelo ? corpo.modelo : null;
+  let texto = typeof corpo.texto === "string" ? corpo.texto.trim() : "";
+  if (!nomeModelo) {
+    if (!texto) return resposta({ erro: "Escreva a mensagem antes de enviar." }, 400);
+    if (texto.length > 4096) return resposta({ erro: "Mensagem longa demais (máximo 4096 caracteres)." }, 400);
+  }
 
   // Lida com o login de quem pede: conversa de outra loja simplesmente não aparece.
   const { data: conversa } = await db.from("conversa")
@@ -50,11 +57,43 @@ Deno.serve(async (req) => {
     return resposta({ erro: "A cliente pediu para sair. Não dá para enviar pelo painel.", motivo: "opt_out" }, 409);
   }
   const ultimaCliente = conversa.ultima_msg_cliente_em ? new Date(conversa.ultima_msg_cliente_em).getTime() : 0;
-  if (Date.now() - ultimaCliente >= JANELA_MS) {
-    return resposta({
-      erro: "Passaram 24 horas desde a última mensagem da cliente. Pela API só vai mensagem modelo aprovada; por enquanto, responda pelo celular da loja.",
-      motivo: "janela_fechada",
-    }, 409);
+  const janelaAberta = Date.now() - ultimaCliente < JANELA_MS;
+
+  // Mensagem modelo (utilidade): a única que a Meta entrega fora da janela de 24 h.
+  // deno-lint-ignore no-explicit-any
+  let mensagemMeta: Record<string, any>;
+  if (nomeModelo) {
+    if (!ultimaCliente) return resposta({ erro: "A cliente nunca escreveu para a loja: o painel não inicia conversa." }, 409);
+    const { data: modelo } = await db.from("modelo_mensagem")
+      .select("nome, idioma, corpo, variaveis, ativo").eq("nome", nomeModelo).maybeSingle();
+    if (!modelo) return resposta({ erro: "Modelo não encontrado." }, 404);
+    if (!modelo.ativo) return resposta({ erro: "Este modelo ainda não foi aprovado pela Meta (está desligado)." }, 409);
+    const esperadas = (modelo.variaveis as unknown[]).length;
+    const valores = Array.isArray(corpo.variaveis) ? corpo.variaveis.map((v) => String(v ?? "").trim()) : [];
+    if (valores.length !== esperadas || valores.some((v) => !v)) {
+      return resposta({ erro: `Preencha os ${esperadas} campos do modelo.` }, 400);
+    }
+    // Regras da Meta para variáveis: sem quebra de linha, tab ou 4+ espaços seguidos.
+    if (valores.some((v) => /[\n\t]| {4,}/.test(v) || v.length > 200)) {
+      return resposta({ erro: "Os campos do modelo não podem ter quebra de linha nem passar de 200 caracteres." }, 400);
+    }
+    texto = (modelo.corpo as string).replace(/\{\{(\d+)\}\}/g, (_, n) => valores[Number(n) - 1] ?? "");
+    mensagemMeta = {
+      type: "template",
+      template: {
+        name: modelo.nome,
+        language: { code: modelo.idioma },
+        components: [{ type: "body", parameters: valores.map((v) => ({ type: "text", text: v })) }],
+      },
+    };
+  } else {
+    if (!janelaAberta) {
+      return resposta({
+        erro: "Passaram 24 horas desde a última mensagem da cliente. Use um aviso (mensagem modelo) ou responda pelo celular da loja.",
+        motivo: "janela_fechada",
+      }, 409);
+    }
+    mensagemMeta = { type: "text", text: { preview_url: false, body: texto } };
   }
 
   if (!TOKEN) return resposta({ erro: "O envio pelo painel ainda não foi ligado (falta conectar o número na Meta).", motivo: "sem_token" }, 503);
@@ -71,8 +110,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      messaging_product: "whatsapp", recipient_type: "individual", to: contato.wa_id,
-      type: "text", text: { preview_url: false, body: texto },
+      messaging_product: "whatsapp", recipient_type: "individual", to: contato.wa_id, ...mensagemMeta,
     }),
   });
   // deno-lint-ignore no-explicit-any
@@ -85,7 +123,7 @@ Deno.serve(async (req) => {
   }
 
   const { data: msgId, error } = await servico.rpc("registrar_envio", {
-    p_conversa_id: conversaId, p_wa_message_id: waId, p_texto: texto, p_por: usuario.user.id,
+    p_conversa_id: conversaId, p_wa_message_id: waId, p_texto: texto, p_por: usuario.user.id, p_modelo: nomeModelo,
   });
   if (error) console.error("registrar_envio falhou (a mensagem SAIU)", waId, error.message);
 

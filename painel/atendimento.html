@@ -87,6 +87,24 @@
             <span id="copiar-msg" class="nota" role="status"></span>
           </div>
           <p id="envio-aviso" class="nota" hidden></p>
+
+          <div id="aviso-modelo" class="aviso-modelo" hidden>
+            <h3>Mandar aviso (mensagem modelo)</h3>
+            <p class="nota">Fora das 24 horas só vai aviso aprovado pela Meta. Custa cerca de R$ 0,035 cada. Nada de oferta ou promoção aqui.</p>
+            <div id="modelo-sem" class="nota" hidden>Nenhum aviso aprovado ainda. Responda pelo celular da loja.</div>
+            <div id="modelo-form">
+              <label for="modelo-sel">Aviso</label>
+              <select id="modelo-sel"></select>
+              <p id="modelo-quando" class="nota"></p>
+              <div id="modelo-campos" class="modelo-campos"></div>
+              <p class="nota">Vai assim:</p>
+              <div id="modelo-previa" class="msg-balao saida previa-modelo"></div>
+              <div class="resposta-acoes">
+                <button id="btn-enviar-modelo" class="btn">Enviar aviso</button>
+                <span id="modelo-msg" class="nota" role="status"></span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

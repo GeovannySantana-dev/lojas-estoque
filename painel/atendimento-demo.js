@@ -126,6 +126,31 @@ function sugestoesDemo(conversa) {
   ], alerta: '', consultas };
 }
 
+// Os mesmos avisos de utilidade da migração 0006 (na demonstração, todos já "aprovados").
+const nomeC = { rotulo: 'Nome da cliente', exemplo: 'Mariana', preencher: 'nome_cliente' };
+const lojaV = { rotulo: 'Loja', exemplo: 'Loja Centro', preencher: 'loja' };
+const MODELOS = [
+  { nome: 'encomenda_chegou', titulo: 'Encomenda chegou',
+    quando_usar: 'A cliente encomendou uma peça (tamanho ou cor que faltava) e ela chegou.',
+    corpo: 'Olá, {{1}}! A peça que você encomendou, {{2}}, chegou na {{3}} e fica reservada até {{4}}. Responda esta mensagem se quiser combinar a retirada.',
+    variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'blazer off-white G' }, lojaV, { rotulo: 'Reservada até', exemplo: 'sexta, 20/12' }],
+    observacao: 'Só para encomenda que a cliente pediu. Aviso de "voltou ao estoque" sem pedido é marketing.' },
+  { nome: 'pedido_separado', titulo: 'Peça separada',
+    quando_usar: 'A cliente pediu para separar uma peça e a reserva está pronta.',
+    corpo: 'Olá, {{1}}! A peça {{2}} está separada para você na {{3}} até {{4}}. Qualquer dúvida, é só responder esta mensagem.',
+    variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'vestido midi linho M' }, lojaV, { rotulo: 'Separada até', exemplo: 'sábado, 14/12' }],
+    observacao: null },
+  { nome: 'retorno_atendimento', titulo: 'Retomar atendimento',
+    quando_usar: 'A cliente perguntou algo, a loja não respondeu em 24 h e agora tem a resposta.',
+    corpo: 'Olá, {{1}}! Aqui é da {{2}}, sobre a sua pergunta: {{3}}. Responda esta mensagem para continuarmos o atendimento.',
+    variaveis: [nomeC, lojaV, { rotulo: 'Assunto', exemplo: 'o vestido midi no tamanho M' }],
+    observacao: 'Pode ser reclassificado como marketing pela Meta. Nunca colocar preço, desconto ou novidade no assunto.' },
+  { nome: 'troca_disponivel', titulo: 'Troca pronta',
+    quando_usar: 'A troca que a cliente pediu já pode ser retirada.',
+    corpo: 'Olá, {{1}}! A troca da peça {{2}} já pode ser retirada na {{3}}. Traga o cupom da compra ou mostre esta mensagem no caixa.',
+    variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'calça pantalona preta 40' }, lojaV], observacao: null },
+];
+
 export function criarAtendimentoDemo() {
   return {
     modo: 'demo',
@@ -157,11 +182,26 @@ export function criarAtendimentoDemo() {
       if (c.contato.opt_out) throw new Error('A cliente pediu para sair. Não dá para enviar pelo painel.');
       const ultCli = ultimaDe(c).ultima_msg_cliente_em;
       if (!ultCli || Date.now() - new Date(ultCli).getTime() >= 86400000) {
-        throw new Error('Passaram 24 horas desde a última mensagem da cliente. Pela API só vai mensagem modelo aprovada; por enquanto, responda pelo celular da loja.');
+        throw new Error('Passaram 24 horas desde a última mensagem da cliente. Use um aviso (mensagem modelo) ou responda pelo celular da loja.');
       }
       const m = { id: ++seq, direcao: 'saida', origem: 'api', texto, enviada_em: new Date().toISOString(), status_envio: 'enviada' };
       mensagens[conversaId].push(m);
       if (['nova', 'aguardando_loja'].includes(c.status)) c.status = 'aguardando_cliente';
+      c.nao_lidas = 0;
+      setTimeout(() => { m.status_envio = 'entregue'; }, 2000);
+      setTimeout(() => { m.status_envio = 'lida'; }, 5000);
+      return { ok: true, id: m.id };
+    },
+    async modelos() { return MODELOS; },
+    async enviarModelo(conversaId, nome, vals) {
+      await new Promise((r) => setTimeout(r, 500));
+      const c = CONVERSAS.find((x) => x.id === conversaId);
+      if (c.contato.opt_out) throw new Error('A cliente pediu para sair. Não dá para enviar pelo painel.');
+      const mod = MODELOS.find((x) => x.nome === nome);
+      if (vals.length !== mod.variaveis.length || vals.some((v) => !v)) throw new Error(`Preencha os ${mod.variaveis.length} campos do modelo.`);
+      const texto = mod.corpo.replace(/\{\{(\d+)\}\}/g, (_, n) => vals[n - 1]);
+      const m = { id: ++seq, direcao: 'saida', origem: 'api', texto, enviada_em: new Date().toISOString(), status_envio: 'enviada' };
+      mensagens[conversaId].push(m);
       c.nao_lidas = 0;
       setTimeout(() => { m.status_envio = 'entregue'; }, 2000);
       setTimeout(() => { m.status_envio = 'lida'; }, 5000);

@@ -21,6 +21,7 @@ let conversas = [];
 let atual = null;                 // conversa aberta
 let sugestaoAtual = null;         // { id, sugestoes }
 let usada = null;                 // índice da sugestão usada no texto
+let modelos = [];                 // avisos de utilidade aprovados (ativos)
 
 const hora = (s) => {
   const d = new Date(s);
@@ -59,6 +60,8 @@ async function iniciar() {
     $('#f-loja').hidden = false;
     $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   }
+  modelos = await fonte.modelos().catch(() => []);
+  $('#modelo-sel').innerHTML = modelos.map((m) => `<option value="${esc(m.nome)}">${esc(m.titulo)}</option>`).join('');
   $('#atendimento').hidden = false;
   ligarEventos();
   await carregarLista();
@@ -108,6 +111,71 @@ function ligarEventos() {
   });
   $('#btn-copiar').addEventListener('click', copiar);
   $('#btn-enviar').addEventListener('click', enviar);
+  $('#modelo-sel').addEventListener('change', desenharCamposModelo);
+  $('#modelo-campos').addEventListener('input', desenharPreviaModelo);
+  $('#btn-enviar-modelo').addEventListener('click', enviarModelo);
+}
+
+// ---------- Aviso (mensagem modelo de utilidade) ----------
+const modeloAtual = () => modelos.find((m) => m.nome === $('#modelo-sel').value);
+
+function preencher(v) {
+  if (v.preencher === 'nome_cliente') return (atual.contato?.nome_perfil ?? '').trim().split(/\s+/)[0] ?? '';
+  if (v.preencher === 'loja') return nomeLoja(atual.loja_id);
+  return '';
+}
+
+function desenharCamposModelo() {
+  const m = modeloAtual();
+  if (!m) return;
+  $('#modelo-quando').textContent = `Quando usar: ${m.quando_usar}${m.observacao ? ` ${m.observacao}` : ''}`;
+  $('#modelo-campos').innerHTML = m.variaveis.map((v, i) => `
+    <label for="mv-${i}">${esc(v.rotulo)}</label>
+    <input id="mv-${i}" data-i="${i}" maxlength="200" value="${esc(preencher(v))}" placeholder="ex.: ${esc(v.exemplo)}">`).join('');
+  $('#modelo-msg').textContent = '';
+  desenharPreviaModelo();
+}
+
+const valoresModelo = () => [...document.querySelectorAll('#modelo-campos input')].map((i) => i.value.trim());
+
+function desenharPreviaModelo() {
+  const m = modeloAtual();
+  if (!m) return;
+  const vals = valoresModelo();
+  $('#modelo-previa').textContent = m.corpo.replace(/\{\{(\d+)\}\}/g, (_, n) => vals[n - 1] || `[${m.variaveis[n - 1]?.rotulo ?? '?'}]`);
+}
+
+function atualizarAvisoModelo() {
+  const c = atual;
+  const ult = c?.ultima_msg_cliente_em ? new Date(c.ultima_msg_cliente_em).getTime() : 0;
+  const mostrar = !!c && !c.contato?.opt_out && ult > 0 && Date.now() - ult >= JANELA_MS;
+  const estava = !$('#aviso-modelo').hidden;
+  $('#aviso-modelo').hidden = !mostrar;
+  $('#modelo-sem').hidden = modelos.length > 0;
+  $('#modelo-form').hidden = modelos.length === 0;
+  if (mostrar && !estava && modelos.length) desenharCamposModelo();
+}
+
+async function enviarModelo() {
+  const m = modeloAtual();
+  const vals = valoresModelo();
+  if (vals.some((v) => !v)) { $('#modelo-msg').textContent = 'Preencha todos os campos.'; return; }
+  const conversa = atual;
+  const btn = $('#btn-enviar-modelo');
+  btn.disabled = true;
+  $('#modelo-msg').textContent = 'Enviando…';
+  try {
+    await fonte.enviarModelo(conversa.id, m.nome, vals);
+    if (atual?.id !== conversa.id) return;
+    $('#modelo-msg').textContent = 'Aviso enviado. Se a cliente responder, a conversa abre de novo por 24 horas.';
+    await carregarLista();
+    atual = conversas.find((c) => c.id === conversa.id) ?? atual;
+    $('#chat-status').value = atual.status;
+    await desenharMensagens();
+    for (const ms of [3000, 6000]) setTimeout(() => { if (atual?.id === conversa.id) desenharMensagens(); }, ms);
+  } catch (e) {
+    $('#modelo-msg').textContent = `Não enviado: ${e.message}`;
+  } finally { btn.disabled = false; }
 }
 
 // Pode enviar pelo painel? (o servidor confere de novo; aqui é só para avisar antes)
@@ -115,7 +183,7 @@ function bloqueioEnvio(c) {
   if (c.contato?.opt_out) return 'A cliente pediu para sair: não dá para enviar pelo painel.';
   const ult = c.ultima_msg_cliente_em ? new Date(c.ultima_msg_cliente_em).getTime() : 0;
   if (Date.now() - ult >= JANELA_MS) {
-    return 'Passaram 24 horas desde a última mensagem da cliente: pela API só vai mensagem modelo aprovada. Copie e mande pelo celular da loja.';
+    return 'Passaram 24 horas desde a última mensagem da cliente: texto livre só pelo celular da loja (use Copiar), ou mande um aviso abaixo.';
   }
   return null;
 }
@@ -125,6 +193,7 @@ function atualizarBotaoEnviar() {
   $('#btn-enviar').disabled = !!motivo;
   $('#envio-aviso').hidden = !motivo;
   $('#envio-aviso').textContent = motivo ?? '';
+  atualizarAvisoModelo();
 }
 
 async function enviar() {
@@ -207,6 +276,7 @@ async function abrir(id) {
   $('#chat-nome').textContent = nomeDe(atual);
   $('#chat-sub').textContent = [final4(atual.contato?.wa_id), nomeLoja(atual.loja_id)].filter(Boolean).join(' · ');
   $('#chat-status').value = atual.status;
+  $('#aviso-modelo').hidden = true;          // redesenha os campos com a cliente nova
   atualizarBotaoEnviar();
   await desenharMensagens();
   desenharFicha();
