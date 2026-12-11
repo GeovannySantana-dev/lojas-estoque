@@ -36,6 +36,7 @@ supabase/
     0003_painel_gestores.sql  visões do painel: estoque atual, giro e resumo das compras
     0004_atendimento_whatsapp.sql  números, contatos, conversas, mensagens e sugestões do WhatsApp
     0005_envio_pelo_painel.sql     envio pelo painel e situação de cada mensagem (enviada, entregue, lida, falhou)
+    0006_modelos_utilidade.sql     avisos de utilidade (mensagens modelo) para depois das 24 horas
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -44,6 +45,7 @@ supabase/
     permissoes.sql            cria dados fictícios, testa cada papel e desfaz tudo
     atendimento.sql           mesmo esquema, para as conversas do WhatsApp
     envio.sql                 mesmo esquema, para o envio pelo painel
+    modelos.sql               mesmo esquema, para os avisos de utilidade
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -120,6 +122,11 @@ Regra de ouro: **a IA nunca envia nada**. Ela sugere 2 ou 3 respostas quando a v
   lida, ou falhou com o motivo) chega pelo webhook e nunca volta atrás. Sem `META_ACCESS_TOKEN`, recusa
   com aviso. Publicada com *Verify JWT* desligado: a própria função confere o login. No modo coexistência
   o que sai pela API não volta como eco, então não duplica.
+- **Avisos depois das 24 horas** (mensagens modelo, tabela `modelo_mensagem`): só da categoria **utilidade**
+  (peça separada, encomenda que chegou, troca pronta, retomar atendimento). Marketing fica de fora de
+  propósito. Só vai para quem já escreveu para a loja e não pediu para sair. A tela preenche nome da cliente
+  e loja, mostra como a mensagem vai chegar, e o servidor confere os campos (sem quebra de linha, até 200
+  caracteres). Cada modelo nasce **desligado**; só aparece depois de aprovado na Meta e ligado por um gestor.
 - **Segredos** (Edge Functions → Secrets, nunca no código): `META_APP_SECRET`, `META_VERIFY_TOKEN`,
   `META_ACCESS_TOKEN` (token permanente de usuário do sistema, com `whatsapp_business_messaging`),
   `ANTHROPIC_API_KEY`. Opcional: `META_GRAPH_VERSION` (padrão `v23.0`).
@@ -136,6 +143,15 @@ gerente_loja2:   whatsapp_numero=1 conversa=1 mensagem=1 contato=1 sugestao=1 st
 anon:            tudo NEGADO
 ```
 
+Teste dos avisos: `supabase/tests/modelos.sql`. Resultado esperado (11/12/2026):
+
+```
+modelos=4 ativos=0 marketing=recusado envio_modelo=template/pedido_separado envio_livre=text/-
+vendedora: le=4 ligar=NEGADO mudar_texto=NEGADO criar=NEGADO
+gestor: ligar=1
+anon: le=NEGADO
+```
+
 Teste do envio: `supabase/tests/envio.sql`. Resultado esperado (11/12/2026):
 
 ```
@@ -148,6 +164,20 @@ Falta para ligar de verdade: verificação do Meta Business, número de cada loj
 app do celular), cadastrar `whatsapp_numero` e `loja_info`, criar as contas das vendedoras e pôr a chave
 da Anthropic e o token da Meta nos segredos.
 
+### Cadastrar os avisos na Meta
+
+No Gerenciador do WhatsApp → Modelos de mensagem → Criar modelo, para cada linha de `modelo_mensagem`:
+
+1. Categoria **Utilidade**; nome **exatamente** igual à coluna `nome` (ex.: `pedido_separado`); idioma
+   **Português (BR)** (`pt_BR`).
+2. Corpo igual à coluna `corpo`, com `{{1}}`, `{{2}}`… e os exemplos da coluna `variaveis`.
+3. Depois de **aprovado**, um gestor liga: `update lojas.modelo_mensagem set ativo = true where nome = '…';`
+   Se a Meta mudar a categoria para marketing, **não ligue**: reescreva sem tom de oferta e mande de novo.
+
+Custo: cerca de R$ 0,035 por aviso entregue (e grátis se a janela ainda estiver aberta). Respostas dentro
+das 24 horas são de serviço: 1.000 grátis por número por mês, depois cerca de R$ 0,035 cada. O que a
+vendedora manda pelo app do celular (coexistência) continua grátis.
+
 ## Próximos passos
 
 1. Importador do PDV (API, hub ou arquivo diário), conforme o que o fornecedor do PDV oferecer.
@@ -155,4 +185,4 @@ da Anthropic e o token da Meta nos segredos.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência diária: saldo calculado × saldo do PDV.
 5. WhatsApp: ligar o número oficial de cada loja e testar as sugestões e o envio de verdade.
-6. Mensagens modelo aprovadas pela Meta para responder fora da janela de 24 horas.
+6. Cadastrar e aprovar os 4 avisos de utilidade na Meta; botão para o gestor ligar/desligar no painel.
