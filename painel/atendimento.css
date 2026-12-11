@@ -1,0 +1,66 @@
+/* Tela das vendedoras: lista | conversa | ficha da cliente. Usa as variáveis de style.css. */
+.atd {
+  display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 0;
+  max-width: 1400px; margin: 0 auto; padding: 0; height: calc(100vh - 76px);
+}
+.atd-lista, .atd-ficha { background: var(--superficie); overflow-y: auto; }
+.atd-lista { border-right: 1px solid var(--borda); }
+.atd-ficha { border-left: 1px solid var(--borda); padding: 16px; font-size: 14px; }
+.atd-lista-topo { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--borda); position: sticky; top: 0; background: var(--superficie); }
+
+.lista-conversas { list-style: none; margin: 0; padding: 0; }
+.lista-conversas button {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left;
+  background: none; border: 0; border-bottom: 1px solid var(--borda); padding: 10px 12px; cursor: pointer;
+}
+.lista-conversas button:hover { background: color-mix(in srgb, var(--destaque) 5%, transparent); }
+.lista-conversas button[aria-current="true"] { background: color-mix(in srgb, var(--destaque) 10%, transparent); }
+.lista-conversas .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-conversas .hora { font-size: 12px; color: var(--texto-2); }
+.lista-conversas .previa { font-size: 13px; color: var(--texto-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-conversas .linha2 { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; min-width: 0; }
+.lista-conversas .linha2 .previa { flex: 1; }
+.nao-lidas { background: var(--destaque); color: #fff; border-radius: 99px; font-size: 12px; font-weight: 600; padding: 0 7px; }
+
+.atd-chat { display: flex; flex-direction: column; min-height: 0; }
+#chat { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.chat-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--borda); background: var(--superficie); }
+.chat-topo h2 { margin: 0; }
+.chat-status { display: grid; gap: 2px; font-size: 12px; color: var(--texto-2); }
+
+.mensagens { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.msg-balao { max-width: 72%; padding: 7px 11px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; }
+.msg-balao .meta { display: block; font-size: 11px; color: var(--texto-2); margin-top: 2px; text-align: right; }
+.msg-balao.entrada { align-self: flex-start; background: var(--superficie); border: 1px solid var(--borda); }
+.msg-balao.saida { align-self: flex-end; background: color-mix(in srgb, var(--destaque) 14%, var(--superficie)); }
+.dia-sep { align-self: center; font-size: 12px; color: var(--texto-2); padding: 4px 0; }
+
+.resposta { border-top: 1px solid var(--borda); background: var(--superficie); padding: 12px 16px; display: grid; gap: 8px; }
+.resposta-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.resposta textarea {
+  width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--fundo);
+  border: 1px solid var(--borda); border-radius: 8px; padding: 8px 10px;
+}
+.sugestoes { display: grid; gap: 8px; }
+.sugestoes:empty { display: none; }
+.sugestao { border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; display: grid; gap: 6px; }
+.sugestao p { margin: 0; white-space: pre-wrap; }
+.sugestao .motivo { font-size: 12px; color: var(--texto-2); }
+.sugestao .acoes { display: flex; gap: 12px; }
+.alerta { background: var(--atencao-fundo); color: var(--atencao); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+.alerta.critico { background: var(--critico-fundo); color: var(--critico); }
+
+.atd-ficha h3 { margin: 0 0 4px; }
+.atd-ficha dl { margin: 12px 0; display: grid; gap: 8px; }
+.atd-ficha dt { font-size: 12px; color: var(--texto-2); }
+.atd-ficha dd { margin: 0; }
+.atd-ficha section + section { border-top: 1px solid var(--borda); margin-top: 12px; padding-top: 12px; }
+
+@media (max-width: 1000px) {
+  .atd { grid-template-columns: 260px minmax(0, 1fr); }
+  .atd-ficha { display: none; }
+}
+@media (max-width: 700px) {
+  .atd { grid-template-columns: 1fr; height: auto; }
+  .atd-lista { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--borda); }
+}

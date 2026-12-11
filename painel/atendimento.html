@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Atendimento WhatsApp · Lojas</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="atendimento.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <h1>Atendimento WhatsApp</h1>
+      <p class="sub">A IA sugere, você decide o que mandar</p>
+    </div>
+    <div class="topo-dir">
+      <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
+      <span id="quem" class="quem"></span>
+      <button id="btn-sair" class="btn-link" hidden>Sair</button>
+    </div>
+  </header>
+
+  <section id="tela-login" class="cartao login" hidden>
+    <h2>Entrar</h2>
+    <p>Digite seu e-mail. Enviamos um link de acesso. Só entra quem já foi cadastrado na loja.</p>
+    <form id="form-login">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" required autocomplete="email">
+      <button type="submit" class="btn">Enviar link de acesso</button>
+    </form>
+    <p id="login-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="tela-negada" class="cartao" hidden>
+    <h2>Sem acesso</h2>
+    <p>Seu usuário ainda não foi ligado a uma loja. Peça a um gestor para cadastrar você.</p>
+  </section>
+
+  <main id="atendimento" class="atd" hidden>
+    <aside class="atd-lista" aria-label="Conversas">
+      <div class="atd-lista-topo">
+        <label class="sr" for="f-status">Mostrar</label>
+        <select id="f-status">
+          <option value="pendentes">Precisam de resposta</option>
+          <option value="">Todas</option>
+          <option value="aguardando_cliente">Esperando a cliente</option>
+          <option value="venda_feita">Venda feita</option>
+          <option value="encerrada">Encerradas</option>
+        </select>
+        <select id="f-loja" hidden><option value="">Todas as lojas</option></select>
+      </div>
+      <ul id="lista" class="lista-conversas"></ul>
+    </aside>
+
+    <section class="atd-chat" aria-label="Conversa">
+      <div id="chat-vazio" class="vazio">Escolha uma conversa à esquerda.</div>
+      <div id="chat" hidden>
+        <div class="chat-topo">
+          <div>
+            <h2 id="chat-nome"></h2>
+            <p id="chat-sub" class="nota"></p>
+          </div>
+          <label class="chat-status">Situação
+            <select id="chat-status">
+              <option value="nova">Nova</option>
+              <option value="aguardando_loja">Precisa de resposta</option>
+              <option value="aguardando_cliente">Esperando a cliente</option>
+              <option value="venda_feita">Venda feita</option>
+              <option value="encerrada">Encerrada</option>
+            </select>
+          </label>
+        </div>
+        <div id="mensagens" class="mensagens" aria-live="polite"></div>
+
+        <div class="resposta">
+          <div class="resposta-acoes">
+            <button id="btn-sugerir" class="btn">Sugerir resposta</button>
+            <span id="sugerir-msg" class="nota" role="status"></span>
+          </div>
+          <div id="sugestoes" class="sugestoes"></div>
+          <label for="texto" class="sr">Sua resposta</label>
+          <textarea id="texto" rows="3" placeholder="Escreva aqui ou use uma sugestão. Depois copie e mande pelo WhatsApp da loja."></textarea>
+          <div class="resposta-acoes">
+            <button id="btn-copiar" class="btn btn-sec">Copiar resposta</button>
+            <button class="btn btn-sec" disabled title="Fica disponível quando o número da loja estiver na API oficial do WhatsApp">Enviar pela API</button>
+            <span id="copiar-msg" class="nota" role="status"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside id="ficha" class="atd-ficha" aria-label="Cliente" hidden></aside>
+  </main>
+
+  <script type="module" src="atendimento.js"></script>
+</body>
+</html>

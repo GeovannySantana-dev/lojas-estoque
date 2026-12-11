@@ -1,0 +1,154 @@
+// Atendimento em modo demonstração: duas lojas, clientes e peças FICTÍCIOS.
+// Nada sai do navegador; as sugestões são montadas aqui, sem IA.
+
+const LOJAS = [{ id: 1, nome: 'Loja Centro' }, { id: 2, nome: 'Loja Shopping' }];
+
+const CATALOGO = [
+  { ref: 'VST-101', descricao: 'Vestido midi linho', preco: 289.9, estoque: { 1: { P: 2, M: 0, G: 1 }, 2: { P: 1, M: 3, G: 0 } }, cor: 'Areia' },
+  { ref: 'VST-114', descricao: 'Vestido longo estampado', preco: 349.9, estoque: { 1: { P: 1, M: 2, G: 2 }, 2: { P: 0, M: 1, G: 1 } }, cor: 'Floral azul' },
+  { ref: 'CAL-220', descricao: 'Calça wide alfaiataria', preco: 259.9, estoque: { 1: { '38': 2, '40': 1, '42': 0 }, 2: { '38': 0, '40': 2, '42': 1 } }, cor: 'Preto' },
+  { ref: 'BLZ-305', descricao: 'Blazer acinturado', preco: 429.9, estoque: { 1: { P: 0, M: 1, G: 0 }, 2: { P: 1, M: 0, G: 1 } }, cor: 'Off-white' },
+  { ref: 'BLS-410', descricao: 'Blusa de tricô canelado', preco: 159.9, estoque: { 1: { P: 3, M: 4, G: 2 }, 2: { P: 2, M: 2, G: 2 } }, cor: 'Caramelo' },
+];
+
+const INFO = {
+  1: { endereco: 'Rua Fictícia, 100 — Centro', horario: 'Seg a sex 9h–18h, sáb 9h–13h', politica_troca: 'Troca em até 30 dias com etiqueta', formas_pagamento: 'Pix, cartão em até 5x', entrega: 'Motoboy no mesmo dia na cidade' },
+  2: { endereco: 'Shopping Exemplo, loja 210', horario: 'Seg a sáb 10h–22h, dom 14h–20h', politica_troca: 'Troca em até 30 dias com etiqueta', formas_pagamento: 'Pix, cartão em até 5x', entrega: null },
+};
+
+const agora = Date.now();
+const min = (n) => new Date(agora - n * 60000).toISOString();
+
+let seq = 100;
+const CONVERSAS = [
+  { id: 1, loja_id: 1, status: 'aguardando_loja', nao_lidas: 2, contato: { id: 1, nome_perfil: 'Mariana Exemplo', wa_id: '5500000000101', opt_out: false } },
+  { id: 2, loja_id: 1, status: 'aguardando_cliente', nao_lidas: 0, contato: { id: 2, nome_perfil: 'Joana Teste', wa_id: '5500000000102', opt_out: false } },
+  { id: 3, loja_id: 2, status: 'nova', nao_lidas: 1, contato: { id: 3, nome_perfil: 'Bia', wa_id: '5500000000103', opt_out: false } },
+  { id: 4, loja_id: 2, status: 'venda_feita', nao_lidas: 0, contato: { id: 4, nome_perfil: 'Carla Fictícia', wa_id: '5500000000104', opt_out: false } },
+  { id: 5, loja_id: 1, status: 'aguardando_loja', nao_lidas: 1, contato: { id: 5, nome_perfil: null, wa_id: '5500000000105', opt_out: true } },
+];
+
+const MENSAGENS = {
+  1: [
+    ['entrada', 'Oi! Vi no Instagram um vestido de linho, vocês têm?', 26],
+    ['saida', 'Oi, Mariana! Temos sim, o vestido midi linho 😊', 24],
+    ['entrada', 'Tem no M?', 6],
+    ['entrada', 'Se não tiver, qual vocês indicam?', 5],
+  ],
+  2: [
+    ['entrada', 'Bom dia, a calça wide preta chegou no 40?', 300],
+    ['saida', 'Bom dia, Joana! Chegou sim, temos 1 no 40. Quer que eu separe?', 290],
+  ],
+  3: [['entrada', 'Oi, vocês abrem domingo?', 3]],
+  4: [
+    ['entrada', 'Quero o blazer off-white no G', 1500],
+    ['saida', 'Separado! Pode passar até as 22h.', 1490],
+    ['entrada', 'Passei aí, amei! Obrigada', 1300],
+    ['saida', 'Que bom! Volte sempre 💛', 1295],
+  ],
+  5: [
+    ['entrada', 'Quanto custa a blusa de tricô?', 400],
+    ['saida', 'Oi! Custa R$ 159,90.', 395],
+    ['entrada', 'SAIR', 20],
+  ],
+};
+
+function montarMensagens(conversaId) {
+  return (MENSAGENS[conversaId] ?? []).map(([direcao, texto, minutos], i) => ({
+    id: conversaId * 1000 + i, direcao, origem: direcao === 'entrada' ? 'cliente' : 'app', texto, enviada_em: min(minutos),
+  }));
+}
+const mensagens = Object.fromEntries(CONVERSAS.map((c) => [c.id, montarMensagens(c.id)]));
+
+function ultimaDe(c) {
+  const ms = mensagens[c.id];
+  const ult = ms[ms.length - 1];
+  const ultCli = [...ms].reverse().find((m) => m.direcao === 'entrada');
+  return { ...c, ultima_msg_em: ult?.enviada_em, ultima_msg_cliente_em: ultCli?.enviada_em ?? null, previa: ult?.texto ?? '' };
+}
+
+const preco = (v) => `R$ ${v.toFixed(2).replace('.', ',')}`;
+const IGNORAR = new Set(['voces', 'vocês', 'tem', 'quanto', 'custa', 'qual', 'indicam', 'quero', 'esse', 'essa', 'chegou', 'para']);
+
+function sugestoesDemo(conversa) {
+  const ms = mensagens[conversa.id];
+  // O que a cliente escreveu desde a última resposta da loja ("Tem no M?" + "Se não tiver...").
+  const iUlt = ms.map((m) => m.direcao).lastIndexOf('saida');
+  const ultima = ms.slice(iUlt + 1).filter((m) => m.direcao === 'entrada').map((m) => m.texto).join('\n');
+  const todas = ms.filter((m) => m.direcao === 'entrada').map((m) => m.texto).join(' ').toLowerCase();
+  const nome = conversa.contato.nome_perfil?.split(' ')[0];
+  const oi = nome ? `Oi, ${nome}!` : 'Oi!';
+  const consultas = [];
+
+  if (conversa.contato.opt_out) {
+    return { sugestoes: [{ texto: 'Tudo bem, não vamos mais te mandar novidades por aqui. Se precisar de algo, é só chamar.', motivo: 'Confirma o pedido de saída, sem oferta' }],
+      alerta: 'Cliente pediu para sair: não mandar oferta nem novidade.', consultas };
+  }
+  if (/domingo|abre|hor[aá]rio|funciona/.test(ultima.toLowerCase())) {
+    consultas.push({ ferramenta: 'info_loja', entrada: {} });
+    const info = INFO[conversa.loja_id];
+    return { sugestoes: [
+      { texto: `${oi} Abrimos sim: ${info.horario}. Te esperamos!`, motivo: 'Horário cadastrado da loja' },
+      { texto: `${oi} Nosso horário é ${info.horario}. Quer que eu já separe alguma peça pra você ver?`, motivo: 'Responde e puxa a venda' },
+    ], alerta: '', consultas };
+  }
+  const palavras = todas.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length > 3 && !IGNORAR.has(p));
+  const tam = ultima.match(/\b(PP|P|M|G|GG|3[4-9]|4[0-8])\b/)?.[1];
+  let peca = null;
+  for (const p of palavras) {
+    consultas.push({ ferramenta: 'buscar_pecas', entrada: { termo: p, tamanho: tam } });
+    peca = CATALOGO.find((c) => c.descricao.toLowerCase().includes(p));
+    if (peca) break;
+  }
+  if (!peca) {
+    return { sugestoes: [
+      { texto: `${oi} Me conta qual peça você viu que eu confiro o tamanho aqui na loja pra você.`, motivo: 'Peça não identificada' },
+      { texto: `${oi} Vou conferir aqui e já te respondo, tá?`, motivo: 'Resposta segura enquanto confere' },
+    ], alerta: 'Não achei a peça no catálogo. Confira antes de responder.', consultas };
+  }
+  const aqui = peca.estoque[conversa.loja_id];
+  const outra = LOJAS.find((l) => l.id !== conversa.loja_id);
+  const naOutra = peca.estoque[outra.id];
+  const desc = peca.descricao.toLowerCase();
+  if (tam && !aqui[tam]) {
+    const temAqui = Object.entries(aqui).filter(([, q]) => q > 0).map(([t]) => t);
+    const sug = [
+      { texto: `${oi} No ${tam} o ${desc} acabou aqui na loja${temAqui.length ? `, mas tenho no ${temAqui.join(' e no ')}` : ''}. Quer que eu te mande as medidas pra ver se serve?`, motivo: `Sem ${tam} nesta loja; mostra os tamanhos que tem` },
+    ];
+    if (naOutra[tam] > 0) sug.push({ texto: `${oi} Aqui acabou o ${tam}, mas a ${outra.nome} ainda tem. Posso ver com elas pra você?`, motivo: `${outra.nome} tem ${naOutra[tam]} no ${tam}` });
+    sug.push({ texto: `${oi} O ${tam} acabou nesse modelo. Tenho o vestido longo estampado no ${tam}, por ${preco(CATALOGO[1].preco)}. Te mando foto?`, motivo: 'Oferece alternativa com estoque' });
+    return { sugestoes: sug, alerta: `Sem ${tam} do ${peca.descricao} nesta loja.`, consultas };
+  }
+  const tamanhos = Object.entries(aqui).filter(([, q]) => q > 0).map(([t]) => t);
+  return { sugestoes: [
+    { texto: `${oi} Temos sim o ${desc} na cor ${peca.cor.toLowerCase()}${tam ? ` no ${tam}` : `, nos tamanhos ${tamanhos.join(', ')}`}, por ${preco(peca.preco)}. Quer que eu separe?`, motivo: 'Peça com saldo nesta loja' },
+    { texto: `${oi} Tenho sim! Quer que eu te mande umas fotos dele no corpo?`, motivo: 'Puxa a conversa' },
+  ], alerta: '', consultas };
+}
+
+export function criarAtendimentoDemo() {
+  return {
+    modo: 'demo',
+    async sessao() { return { email: 'vendedora@exemplo.invalid' }; },
+    async entrar() {},
+    async sair() {},
+    async papel() { return 'vendedora'; },
+    async lojas() { return LOJAS; },
+    async conversas() {
+      return CONVERSAS.map(ultimaDe).sort((a, b) => b.ultima_msg_em.localeCompare(a.ultima_msg_em));
+    },
+    async mensagens(conversaId) { return mensagens[conversaId] ?? []; },
+    async infoLoja(lojaId) { return INFO[lojaId] ?? null; },
+    async marcarLida(conversaId) { CONVERSAS.find((c) => c.id === conversaId).nao_lidas = 0; },
+    async mudarStatus(conversaId, status) { CONVERSAS.find((c) => c.id === conversaId).status = status; },
+    async sugerir(conversaId) {
+      await new Promise((r) => setTimeout(r, 700));
+      const c = CONVERSAS.find((x) => x.id === conversaId);
+      const r = sugestoesDemo(c);
+      const ultCli = ultimaDe(c).ultima_msg_cliente_em;
+      return { id: ++seq, demo: true, ...r, opt_out: c.contato.opt_out,
+        janela_24h_aberta: ultCli ? Date.now() - new Date(ultCli).getTime() < 86400000 : false };
+    },
+    async marcarUsada() {},
+  };
+}
