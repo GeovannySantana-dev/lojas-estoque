@@ -10,6 +10,17 @@ function checar({ data, error }) {
 export function criarAtendimentoSupabase({ url, chavePublica }) {
   const sb = createClient(url, chavePublica, { db: { schema: 'lojas' } });
 
+  // Chama uma função do servidor e traz a mensagem de erro dela (campo "erro").
+  async function chamar(nome, body) {
+    const { data, error } = await sb.functions.invoke(nome, { body });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).erro ?? msg; } catch { /* resposta sem JSON */ }
+      throw new Error(msg);
+    }
+    return data;
+  }
+
   return {
     modo: 'real',
     async sessao() {
@@ -37,7 +48,7 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
       return linhas.map((c) => ({ ...c, previa: previa.get(c.id) ?? '' }));
     },
     async mensagens(conversaId) {
-      return checar(await sb.from('mensagem').select('id, direcao, origem, texto, enviada_em')
+      return checar(await sb.from('mensagem').select('id, direcao, origem, texto, enviada_em, status_envio, erro_envio')
         .eq('conversa_id', conversaId).order('enviada_em').limit(500));
     },
     async infoLoja(lojaId) { return checar(await sb.from('loja_info').select('*').eq('loja_id', lojaId).maybeSingle()); },
@@ -46,14 +57,10 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
       const feito = checar(await sb.from('conversa').update({ status }).eq('id', conversaId).select('id'));
       if (!feito.length) throw new Error('O banco não aceitou a mudança (conversa de outra loja?).');
     },
-    async sugerir(conversaId) {
-      const { data, error } = await sb.functions.invoke('sugerir', { body: { conversa_id: conversaId } });
-      if (error) {
-        let msg = error.message;
-        try { msg = (await error.context.json()).erro ?? msg; } catch { /* resposta sem JSON */ }
-        throw new Error(msg);
-      }
-      return data;
+    async sugerir(conversaId) { return chamar('sugerir', { conversa_id: conversaId }); },
+    // Envio pela API oficial. O servidor confere loja, opt-out e janela de 24 h.
+    async enviar(conversaId, texto, sugestaoId, indice) {
+      return chamar('enviar', { conversa_id: conversaId, texto, sugestao_id: sugestaoId, sugestao_indice: indice });
     },
     async marcarUsada(sugestaoId, indice) {
       if (sugestaoId) checar(await sb.from('sugestao').update({ usada_indice: indice }).eq('id', sugestaoId));

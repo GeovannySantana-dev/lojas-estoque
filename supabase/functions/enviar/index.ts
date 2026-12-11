@@ -1,0 +1,98 @@
+// Envia pelo painel a resposta que a vendedora escreveu, pela Cloud API oficial da Meta.
+// Quem envia é sempre uma pessoa logada; a IA não chama esta função.
+// Antes de enviar confere, no servidor: conversa da loja de quem pede (RLS), cliente sem opt-out
+// e janela de 24 h aberta (fora dela a Meta só aceita mensagem modelo aprovada).
+// Sem META_ACCESS_TOKEN configurado, recusa (o envio ainda não foi ligado).
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const TOKEN = Deno.env.get("META_ACCESS_TOKEN");
+const VERSAO = Deno.env.get("META_GRAPH_VERSION") ?? "v23.0";
+const LIMITE_POR_MINUTO = 20;                         // por pessoa: evita disparo em massa
+const JANELA_MS = 24 * 3600_000;
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const resposta = (corpo: unknown, status = 200) => Response.json(corpo, { status, headers: CORS });
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return resposta({ erro: "método não aceito" }, 405);
+
+  const autorizacao = req.headers.get("Authorization");
+  if (!autorizacao) return resposta({ erro: "faça login" }, 401);
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const db = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    db: { schema: "lojas" }, global: { headers: { Authorization: autorizacao } }, auth: { persistSession: false },
+  });
+  const servico = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { db: { schema: "lojas" }, auth: { persistSession: false } });
+
+  const { data: usuario } = await db.auth.getUser();
+  if (!usuario?.user) return resposta({ erro: "sessão inválida" }, 401);
+
+  let corpo: { conversa_id?: unknown; texto?: unknown; sugestao_id?: unknown; sugestao_indice?: unknown };
+  try { corpo = await req.json(); } catch { return resposta({ erro: "corpo inválido" }, 400); }
+  const conversaId = Number(corpo.conversa_id);
+  const texto = typeof corpo.texto === "string" ? corpo.texto.trim() : "";
+  if (!Number.isInteger(conversaId)) return resposta({ erro: "conversa_id obrigatório" }, 400);
+  if (!texto) return resposta({ erro: "Escreva a mensagem antes de enviar." }, 400);
+  if (texto.length > 4096) return resposta({ erro: "Mensagem longa demais (máximo 4096 caracteres)." }, 400);
+
+  // Lida com o login de quem pede: conversa de outra loja simplesmente não aparece.
+  const { data: conversa } = await db.from("conversa")
+    .select("id, loja_id, ultima_msg_cliente_em, contato(wa_id, opt_out)").eq("id", conversaId).maybeSingle();
+  if (!conversa) return resposta({ erro: "Conversa não encontrada ou de outra loja." }, 404);
+  const contato = conversa.contato as unknown as { wa_id: string; opt_out: boolean } | null;
+  if (!contato) return resposta({ erro: "Conversa sem contato." }, 409);
+  if (contato.opt_out) {
+    return resposta({ erro: "A cliente pediu para sair. Não dá para enviar pelo painel.", motivo: "opt_out" }, 409);
+  }
+  const ultimaCliente = conversa.ultima_msg_cliente_em ? new Date(conversa.ultima_msg_cliente_em).getTime() : 0;
+  if (Date.now() - ultimaCliente >= JANELA_MS) {
+    return resposta({
+      erro: "Passaram 24 horas desde a última mensagem da cliente. Pela API só vai mensagem modelo aprovada; por enquanto, responda pelo celular da loja.",
+      motivo: "janela_fechada",
+    }, 409);
+  }
+
+  if (!TOKEN) return resposta({ erro: "O envio pelo painel ainda não foi ligado (falta conectar o número na Meta).", motivo: "sem_token" }, 503);
+
+  const { count: recentes } = await servico.from("mensagem").select("id", { count: "exact", head: true })
+    .eq("enviada_por", usuario.user.id).gte("enviada_em", new Date(Date.now() - 60_000).toISOString());
+  if ((recentes ?? 0) >= LIMITE_POR_MINUTO) return resposta({ erro: "Muitos envios em pouco tempo. Espere um minuto." }, 429);
+
+  const { data: numero } = await servico.from("whatsapp_numero").select("phone_number_id")
+    .eq("loja_id", conversa.loja_id).limit(1).maybeSingle();
+  if (!numero) return resposta({ erro: "Esta loja ainda não tem número cadastrado." }, 409);
+
+  const r = await fetch(`https://graph.facebook.com/${VERSAO}/${numero.phone_number_id}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp", recipient_type: "individual", to: contato.wa_id,
+      type: "text", text: { preview_url: false, body: texto },
+    }),
+  });
+  // deno-lint-ignore no-explicit-any
+  const meta: any = await r.json().catch(() => ({}));
+  const waId = meta?.messages?.[0]?.id;
+  if (!r.ok || !waId) {
+    const e = meta?.error ?? {};
+    console.error("Meta recusou o envio", r.status, e.code, e.message);
+    return resposta({ erro: `A Meta não aceitou o envio${e.code ? ` (${e.code})` : ""}: ${e.error_data?.details ?? e.message ?? r.statusText}` }, 502);
+  }
+
+  const { data: msgId, error } = await servico.rpc("registrar_envio", {
+    p_conversa_id: conversaId, p_wa_message_id: waId, p_texto: texto, p_por: usuario.user.id,
+  });
+  if (error) console.error("registrar_envio falhou (a mensagem SAIU)", waId, error.message);
+
+  const sugestaoId = Number(corpo.sugestao_id);
+  const indice = Number(corpo.sugestao_indice);
+  if (Number.isInteger(sugestaoId) && Number.isInteger(indice)) {
+    await db.from("sugestao").update({ usada_indice: indice }).eq("id", sugestaoId).eq("conversa_id", conversaId);
+  }
+  return resposta({ ok: true, id: msgId ?? null, wa_message_id: waId });
+});

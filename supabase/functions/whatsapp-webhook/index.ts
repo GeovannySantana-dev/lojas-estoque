@@ -28,6 +28,8 @@ async function assinaturaValida(corpo: Uint8Array, cabecalho: string | null): Pr
   return diferenca === 0;
 }
 
+const SITUACAO: Record<string, string> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
+
 // deno-lint-ignore no-explicit-any
 function textoDa(m: any): string | null {
   switch (m.type) {
@@ -65,7 +67,7 @@ Deno.serve(async (req) => {
   try { corpo = JSON.parse(new TextDecoder().decode(bruto)); }
   catch { return new Response("JSON inválido", { status: 400 }); }
 
-  let gravadas = 0, repetidas = 0, ignoradas = 0, erros = 0;
+  let gravadas = 0, repetidas = 0, ignoradas = 0, erros = 0, situacoes = 0;
   for (const entrada of corpo.entry ?? []) {
     for (const mudanca of entrada.changes ?? []) {
       const v = mudanca.value ?? {};
@@ -76,6 +78,19 @@ Deno.serve(async (req) => {
       const itens: any[] = [];
       if (mudanca.field === "messages") {
         for (const m of v.messages ?? []) itens.push({ cliente: m.from, nome: nomes.get(m.from), direcao: "entrada", origem: "cliente", m });
+        // Situação das mensagens enviadas pelo painel: enviada → entregue → lida, ou falhou.
+        for (const s of v.statuses ?? []) {
+          const status = SITUACAO[s.status];
+          if (!status) continue;
+          const e = s.errors?.[0];
+          const { error } = await sb.rpc("atualizar_status_envio", {
+            p_wa_message_id: s.id, p_status: status,
+            p_erro: e ? `${e.code}: ${e.error_data?.details ?? e.message ?? e.title ?? ""}`.slice(0, 500) : null,
+            p_em: new Date(Number(s.timestamp) * 1000).toISOString(),
+          });
+          if (error) { erros++; console.error("atualizar_status_envio falhou", s.id, error.message); }
+          else situacoes++;
+        }
       } else if (mudanca.field === "smb_message_echoes") {
         for (const m of v.message_echoes ?? []) itens.push({ cliente: m.to, nome: null, direcao: "saida", origem: "app", m });
       }
@@ -95,5 +110,5 @@ Deno.serve(async (req) => {
     }
   }
   // Com erro devolve 500: a Meta reenvia, e a mensagem repetida é ignorada pelo banco.
-  return Response.json({ gravadas, repetidas, ignoradas, erros }, { status: erros ? 500 : 200 });
+  return Response.json({ gravadas, repetidas, ignoradas, situacoes, erros }, { status: erros ? 500 : 200 });
 });

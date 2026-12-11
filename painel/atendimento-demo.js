@@ -40,11 +40,11 @@ const MENSAGENS = {
     ['saida', 'Bom dia, Joana! Chegou sim, temos 1 no 40. Quer que eu separe?', 290],
   ],
   3: [['entrada', 'Oi, vocês abrem domingo?', 3]],
-  4: [
-    ['entrada', 'Quero o blazer off-white no G', 1500],
-    ['saida', 'Separado! Pode passar até as 22h.', 1490],
-    ['entrada', 'Passei aí, amei! Obrigada', 1300],
-    ['saida', 'Que bom! Volte sempre 💛', 1295],
+  4: [                                    // mais de 24 h: janela fechada para envio pela API
+    ['entrada', 'Quero o blazer off-white no G', 1800],
+    ['saida', 'Separado! Pode passar até as 22h.', 1790],
+    ['entrada', 'Passei aí, amei! Obrigada', 1600],
+    ['saida', 'Que bom! Volte sempre 💛', 1595],
   ],
   5: [
     ['entrada', 'Quanto custa a blusa de tricô?', 400],
@@ -150,5 +150,22 @@ export function criarAtendimentoDemo() {
         janela_24h_aberta: ultCli ? Date.now() - new Date(ultCli).getTime() < 86400000 : false };
     },
     async marcarUsada() {},
+    // Simula o envio: mesmas recusas do servidor; depois "entregue" e "lida" chegam sozinhos.
+    async enviar(conversaId, texto) {
+      await new Promise((r) => setTimeout(r, 500));
+      const c = CONVERSAS.find((x) => x.id === conversaId);
+      if (c.contato.opt_out) throw new Error('A cliente pediu para sair. Não dá para enviar pelo painel.');
+      const ultCli = ultimaDe(c).ultima_msg_cliente_em;
+      if (!ultCli || Date.now() - new Date(ultCli).getTime() >= 86400000) {
+        throw new Error('Passaram 24 horas desde a última mensagem da cliente. Pela API só vai mensagem modelo aprovada; por enquanto, responda pelo celular da loja.');
+      }
+      const m = { id: ++seq, direcao: 'saida', origem: 'api', texto, enviada_em: new Date().toISOString(), status_envio: 'enviada' };
+      mensagens[conversaId].push(m);
+      if (['nova', 'aguardando_loja'].includes(c.status)) c.status = 'aguardando_cliente';
+      c.nao_lidas = 0;
+      setTimeout(() => { m.status_envio = 'entregue'; }, 2000);
+      setTimeout(() => { m.status_envio = 'lida'; }, 5000);
+      return { ok: true, id: m.id };
+    },
   };
 }

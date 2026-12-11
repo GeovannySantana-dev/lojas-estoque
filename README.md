@@ -35,12 +35,15 @@ supabase/
     0002_visoes_so_gestor.sql visões de margem/lucro só devolvem linhas a gestores
     0003_painel_gestores.sql  visões do painel: estoque atual, giro e resumo das compras
     0004_atendimento_whatsapp.sql  números, contatos, conversas, mensagens e sugestões do WhatsApp
+    0005_envio_pelo_painel.sql     envio pelo painel e situação de cada mensagem (enviada, entregue, lida, falhou)
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
+    enviar/                   envia pela API oficial a resposta que a vendedora escreveu
   tests/
     permissoes.sql            cria dados fictícios, testa cada papel e desfaz tudo
     atendimento.sql           mesmo esquema, para as conversas do WhatsApp
+    envio.sql                 mesmo esquema, para o envio pelo painel
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -94,7 +97,7 @@ PolyForm Noncommercial 1.0.0 (ver `LICENSE` e `AUTHORS`). Uso comercial exige au
 ## Atendimento por WhatsApp (assistido)
 
 Regra de ouro: **a IA nunca envia nada**. Ela sugere 2 ou 3 respostas quando a vendedora clica em
-"Sugerir resposta"; a vendedora copia, ajusta e manda pelo WhatsApp da loja.
+"Sugerir resposta"; a vendedora ajusta e ela mesma clica em **Enviar** (ou copia e manda pelo celular).
 
 - **Receber mensagens** (`functions/whatsapp-webhook`): só a API oficial da Meta (Cloud API). Confere a
   assinatura `X-Hub-Signature-256` com o App Secret; sem o segredo configurado, recusa tudo. Grava as
@@ -110,8 +113,16 @@ Regra de ouro: **a IA nunca envia nada**. Ela sugere 2 ou 3 respostas quando a v
 - **Quem vê**: gestor vê todas as lojas; gerente e vendedora só a própria. Ninguém insere mensagem pela
   tela, e a ligação com o cadastro do CRM só será feita com confirmação da vendedora (nunca pelo telefone
   sozinho). Quem escreve SAIR, PARAR ou STOP fica marcado e a tela avisa para não mandar oferta.
+- **Enviar** (`functions/enviar`): só uma pessoa logada envia, só para conversa da própria loja. O servidor
+  recusa se a cliente pediu para sair ou se passaram 24 horas desde a última mensagem dela (fora da janela
+  a Meta só aceita mensagem modelo aprovada; por enquanto a vendedora responde pelo celular). Limite de 20
+  envios por minuto por pessoa. A mensagem fica gravada com quem enviou; a situação (enviada → entregue →
+  lida, ou falhou com o motivo) chega pelo webhook e nunca volta atrás. Sem `META_ACCESS_TOKEN`, recusa
+  com aviso. Publicada com *Verify JWT* desligado: a própria função confere o login. No modo coexistência
+  o que sai pela API não volta como eco, então não duplica.
 - **Segredos** (Edge Functions → Secrets, nunca no código): `META_APP_SECRET`, `META_VERIFY_TOKEN`,
-  `ANTHROPIC_API_KEY`.
+  `META_ACCESS_TOKEN` (token permanente de usuário do sistema, com `whatsapp_business_messaging`),
+  `ANTHROPIC_API_KEY`. Opcional: `META_GRAPH_VERSION` (padrão `v23.0`).
 - **Tela**: `painel/atendimento.html` (com `?demo` mostra duas lojas e clientes fictícios).
 
 Teste do banco: `supabase/tests/atendimento.sql`. Resultado esperado (11/12/2026):
@@ -125,9 +136,17 @@ gerente_loja2:   whatsapp_numero=1 conversa=1 mensagem=1 contato=1 sugestao=1 st
 anon:            tudo NEGADO
 ```
 
+Teste do envio: `supabase/tests/envio.sql`. Resultado esperado (11/12/2026):
+
+```
+envio=api/enviada conversa=aguardando_cliente/0 repetido=ignorado volta_atras=false final=lida
+falha=falhou (131047: fora da janela) entrada_intacta=true
+vendedora: le_status=lida NEGADO NEGADO NEGADO
+```
+
 Falta para ligar de verdade: verificação do Meta Business, número de cada loja na API (coexistência com o
 app do celular), cadastrar `whatsapp_numero` e `loja_info`, criar as contas das vendedoras e pôr a chave
-da Anthropic nos segredos.
+da Anthropic e o token da Meta nos segredos.
 
 ## Próximos passos
 
@@ -135,4 +154,5 @@ da Anthropic nos segredos.
 2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência diária: saldo calculado × saldo do PDV.
-5. WhatsApp: ligar o número oficial de cada loja e testar as sugestões com a IA de verdade.
+5. WhatsApp: ligar o número oficial de cada loja e testar as sugestões e o envio de verdade.
+6. Mensagens modelo aprovadas pela Meta para responder fora da janela de 24 horas.

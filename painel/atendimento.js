@@ -11,6 +11,8 @@ const STATUS = {
   venda_feita: 'Venda feita', encerrada: 'Encerrada',
 };
 const PENDENTES = new Set(['nova', 'aguardando_loja']);
+const SITUACAO = { enviada: '✓ enviada', entregue: '✓✓ entregue', lida: '✓✓ lida', falhou: '⚠ falhou' };
+const JANELA_MS = 24 * 3600000;
 const INTERVALO = 15000;          // atualiza a lista a cada 15 s (só com a aba visível)
 
 let fonte;
@@ -105,6 +107,49 @@ function ligarEventos() {
     else $('#texto').focus();
   });
   $('#btn-copiar').addEventListener('click', copiar);
+  $('#btn-enviar').addEventListener('click', enviar);
+}
+
+// Pode enviar pelo painel? (o servidor confere de novo; aqui é só para avisar antes)
+function bloqueioEnvio(c) {
+  if (c.contato?.opt_out) return 'A cliente pediu para sair: não dá para enviar pelo painel.';
+  const ult = c.ultima_msg_cliente_em ? new Date(c.ultima_msg_cliente_em).getTime() : 0;
+  if (Date.now() - ult >= JANELA_MS) {
+    return 'Passaram 24 horas desde a última mensagem da cliente: pela API só vai mensagem modelo aprovada. Copie e mande pelo celular da loja.';
+  }
+  return null;
+}
+
+function atualizarBotaoEnviar() {
+  const motivo = atual ? bloqueioEnvio(atual) : null;
+  $('#btn-enviar').disabled = !!motivo;
+  $('#envio-aviso').hidden = !motivo;
+  $('#envio-aviso').textContent = motivo ?? '';
+}
+
+async function enviar() {
+  const texto = $('#texto').value.trim();
+  if (!texto) { $('#copiar-msg').textContent = 'Escreva a mensagem antes de enviar.'; return; }
+  const btn = $('#btn-enviar');
+  const conversa = atual;
+  btn.disabled = true;
+  $('#copiar-msg').textContent = 'Enviando…';
+  try {
+    await fonte.enviar(conversa.id, texto, usada != null ? sugestaoAtual?.id : null, usada);
+    if (atual?.id !== conversa.id) return;
+    $('#texto').value = '';
+    $('#sugestoes').innerHTML = '';
+    sugestaoAtual = null; usada = null;
+    $('#copiar-msg').textContent = 'Enviado.';
+    await carregarLista();
+    atual = conversas.find((c) => c.id === conversa.id) ?? atual;
+    $('#chat-status').value = atual.status;
+    await desenharMensagens();
+    // A Meta avisa "entregue" e "lida" em seguida: olha de novo daqui a pouco.
+    for (const ms of [3000, 6000]) setTimeout(() => { if (atual?.id === conversa.id) desenharMensagens(); }, ms);
+  } catch (e) {
+    $('#copiar-msg').textContent = `Não enviado: ${e.message}`;
+  } finally { atualizarBotaoEnviar(); }
 }
 
 // ---------- Lista ----------
@@ -122,10 +167,10 @@ async function atualizar() {
   await carregarLista();
   if (!atual) return;
   const nova = conversas.find((c) => c.id === atual.id);
-  if (nova && nova.ultima_msg_em !== atual.ultima_msg_em) {
-    atual = nova;
-    await desenharMensagens();
-  }
+  if (!nova) return;
+  atual = nova;
+  atualizarBotaoEnviar();
+  await desenharMensagens();       // também traz "entregue"/"lida" das mensagens enviadas
 }
 
 function desenharLista() {
@@ -162,6 +207,7 @@ async function abrir(id) {
   $('#chat-nome').textContent = nomeDe(atual);
   $('#chat-sub').textContent = [final4(atual.contato?.wa_id), nomeLoja(atual.loja_id)].filter(Boolean).join(' · ');
   $('#chat-status').value = atual.status;
+  atualizarBotaoEnviar();
   await desenharMensagens();
   desenharFicha();
   if (atual.nao_lidas) {
@@ -175,15 +221,20 @@ async function desenharMensagens() {
   let msgs;
   try { msgs = await fonte.mensagens(atual.id); }
   catch (e) { alvo.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+  const noFim = alvo.scrollHeight - alvo.scrollTop - alvo.clientHeight < 40 || alvo.dataset.conversa !== String(atual.id);
+  alvo.dataset.conversa = atual.id;
   let dia = '';
   alvo.innerHTML = msgs.map((m) => {
     const d = new Date(m.enviada_em).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
     const sep = d !== dia ? `<div class="dia-sep">${esc(d)}</div>` : '';
     dia = d;
-    const quem = m.direcao === 'entrada' ? '' : (m.origem === 'app' ? 'pelo celular da loja · ' : 'pela API · ');
-    return `${sep}<div class="msg-balao ${m.direcao}">${esc(m.texto ?? '[sem texto]')}<span class="meta">${quem}${new Date(m.enviada_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+    const quem = m.direcao === 'entrada' ? '' : (m.origem === 'app' ? 'pelo celular da loja · ' : 'pelo painel · ');
+    const sit = m.status_envio ? ` <span class="situacao ${m.status_envio}">${SITUACAO[m.status_envio]}</span>` : '';
+    const falha = m.status_envio === 'falhou'
+      ? `<span class="falha">Não chegou${m.erro_envio ? `: ${esc(m.erro_envio)}` : ''}. Mande pelo celular da loja.</span>` : '';
+    return `${sep}<div class="msg-balao ${m.direcao}${m.status_envio === 'falhou' ? ' falhou' : ''}">${esc(m.texto ?? '[sem texto]')}${falha}<span class="meta">${quem}${new Date(m.enviada_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${sit}</span></div>`;
   }).join('') || '<div class="vazio">Sem mensagens.</div>';
-  alvo.scrollTop = alvo.scrollHeight;
+  if (noFim) alvo.scrollTop = alvo.scrollHeight;
 }
 
 async function desenharFicha() {

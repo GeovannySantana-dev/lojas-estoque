@@ -80,12 +80,13 @@
           </div>
           <div id="sugestoes" class="sugestoes"></div>
           <label for="texto" class="sr">Sua resposta</label>
-          <textarea id="texto" rows="3" placeholder="Escreva aqui ou use uma sugestão. Depois copie e mande pelo WhatsApp da loja."></textarea>
+          <textarea id="texto" rows="3" maxlength="4096" placeholder="Escreva aqui ou use uma sugestão."></textarea>
           <div class="resposta-acoes">
-            <button id="btn-copiar" class="btn btn-sec">Copiar resposta</button>
-            <button class="btn btn-sec" disabled title="Fica disponível quando o número da loja estiver na API oficial do WhatsApp">Enviar pela API</button>
+            <button id="btn-enviar" class="btn">Enviar</button>
+            <button id="btn-copiar" class="btn btn-sec">Copiar</button>
             <span id="copiar-msg" class="nota" role="status"></span>
           </div>
+          <p id="envio-aviso" class="nota" hidden></p>
         </div>
       </div>
     </section>
