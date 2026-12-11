@@ -1,0 +1,8 @@
+.env
+.env.*
+*.log
+supabase/.temp/
+supabase/.branches/
+node_modules/
+__pycache__/
+.venv/
