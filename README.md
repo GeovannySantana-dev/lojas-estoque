@@ -31,8 +31,10 @@ supabase/
   migrations/
     0001_estoque.sql          tabelas, regras por papel, visões de margem e lucro
     0002_visoes_so_gestor.sql visões de margem/lucro só devolvem linhas a gestores
+    0003_painel_gestores.sql  visões do painel: estoque atual, giro e resumo das compras
   tests/
     permissoes.sql            cria dados fictícios, testa cada papel e desfaz tudo
+painel/                     painel web dos gestores (HTML + JS, sem build)
 ```
 
 ## Banco
@@ -48,13 +50,33 @@ Rode `supabase/tests/permissoes.sql` no editor SQL. Ele termina com um erro **de
 todos os dados de teste; o resultado vem na mensagem. Resultado esperado (11/12/2026):
 
 ```
-gestor:     venda=2 compra=1 venda_item_custo=2 margem_sku=1 lucro_realizado_dia=2 update_frete=1 update_valor=NEGADO
-gerente:    venda=1 compra=0 venda_item_custo=0 margem_sku=0 lucro_realizado_dia=0 update_frete=0 update_valor=NEGADO
+gestor:     venda=2 compra=1 venda_item_custo=2 margem_sku=1 lucro_realizado_dia=2 estoque_atual=1 giro_sku=1 compra_resumo=1 update_frete=1 update_valor=NEGADO
+gerente:    venda=1 compra=0 venda_item_custo=0 margem_sku=0 lucro_realizado_dia=0 estoque_atual=1 giro_sku=0 compra_resumo=0 update_frete=0 update_valor=NEGADO
 vendedora:  igual à gerente
 sem_perfil: tudo 0
 anon:       tudo NEGADO
 cupom duplicado recusado
 ```
+
+## Painel dos gestores
+
+Página estática em `painel/` (HTML, CSS e JavaScript, sem build). Abas:
+
+- **Resumo**: receita, lucro bruto, margem e resultado estimado (descontando imposto, cartão e comissão da
+  tabela `parametro`), lucro por dia, por loja e valor do estoque.
+- **Estoque e giro**: saldo por produto e loja, vendas em 30 dias, cobertura em dias e situação
+  (parado, acabando, excesso), com tamanhos e cores ao clicar.
+- **Margem por produto**: custo de chegada, markup e margem, com meta ajustável.
+- **Compras**: as entradas vindas do PDV; o gestor completa frete, impostos de entrada e outras despesas.
+- **Importações**: histórico das leituras de dados do PDV.
+
+Para ver sem banco, abra com `?demo` ou sem `config.js`: o painel usa dados **fictícios**
+(`painel/dados-demo.js`). Para ligar ao banco, copie `config.example.js` para `config.js` com a URL do
+projeto e a chave pública (nunca a `service_role`). Antes, o esquema `lojas` precisa estar exposto na
+Data API do Supabase, e o gestor precisa existir em Authentication e na tabela `perfil`.
+Login por link no e-mail, só para usuários já cadastrados.
+
+Para rodar localmente: `python -m http.server 8010 --directory painel` e abrir http://localhost:8010.
 
 ## Licença
 
@@ -63,5 +85,6 @@ PolyForm Noncommercial 1.0.0 (ver `LICENSE` e `AUTHORS`). Uso comercial exige au
 ## Próximos passos
 
 1. Importador do PDV (API, hub ou arquivo diário), conforme o que o fornecedor do PDV oferecer.
-2. Painel web dos gestores (estoque, margem, compras a completar, simulador de preço).
-3. Conferência diária: saldo calculado × saldo do PDV.
+2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
+3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
+4. Conferência diária: saldo calculado × saldo do PDV.

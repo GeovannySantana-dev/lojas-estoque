@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Painel dos gestores · Lojas</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <h1>Painel dos gestores</h1>
+      <p class="sub">Estoque, custo de chegada e margem das lojas físicas</p>
+    </div>
+    <div class="topo-dir">
+      <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
+      <span id="quem" class="quem"></span>
+      <button id="btn-sair" class="btn-link" hidden>Sair</button>
+    </div>
+  </header>
+
+  <section id="tela-login" class="cartao login" hidden>
+    <h2>Entrar</h2>
+    <p>Digite seu e-mail. Enviamos um link de acesso. Só entra quem já foi cadastrado como gestor.</p>
+    <form id="form-login">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" required autocomplete="email">
+      <button type="submit" class="btn">Enviar link de acesso</button>
+    </form>
+    <p id="login-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="tela-negada" class="cartao" hidden>
+    <h2>Acesso só para gestores</h2>
+    <p>Seu usuário não tem o papel de gestor. Custo, margem e compras ficam só com os sócios.</p>
+  </section>
+
+  <main id="painel" hidden>
+    <nav class="abas" role="tablist">
+      <button role="tab" data-aba="resumo" aria-selected="true">Resumo</button>
+      <button role="tab" data-aba="estoque">Estoque e giro</button>
+      <button role="tab" data-aba="margem">Margem por produto</button>
+      <button role="tab" data-aba="compras">Compras <span id="pend" class="contador" hidden></span></button>
+      <button role="tab" data-aba="importacoes">Importações do PDV</button>
+    </nav>
+
+    <div class="filtros">
+      <label>Loja
+        <select id="f-loja"><option value="">Todas</option></select>
+      </label>
+      <label data-so="resumo">Período
+        <select id="f-periodo">
+          <option value="7">Últimos 7 dias</option>
+          <option value="30" selected>Últimos 30 dias</option>
+          <option value="90">Últimos 90 dias</option>
+        </select>
+      </label>
+      <label data-so="estoque margem">Buscar
+        <input id="f-busca" type="search" placeholder="Produto, marca ou referência">
+      </label>
+      <label data-so="estoque">Situação
+        <select id="f-situacao">
+          <option value="">Todas</option>
+          <option value="parado">Parado (60+ dias sem venda)</option>
+          <option value="acabando">Acabando (menos de 15 dias)</option>
+          <option value="excesso">Excesso (mais de 120 dias)</option>
+        </select>
+      </label>
+      <label data-so="margem">Meta de margem
+        <span class="com-sufixo"><input id="f-meta" type="number" min="0" max="95" step="1" value="50"> %</span>
+      </label>
+    </div>
+
+    <section id="aba-resumo" class="aba"></section>
+    <section id="aba-estoque" class="aba" hidden></section>
+    <section id="aba-margem" class="aba" hidden></section>
+    <section id="aba-compras" class="aba" hidden></section>
+    <section id="aba-importacoes" class="aba" hidden></section>
+  </main>
+
+  <div id="dica" class="dica" role="tooltip" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

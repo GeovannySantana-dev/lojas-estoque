@@ -1,0 +1,468 @@
+// Painel dos gestores. Sem build: abre direto no navegador.
+// Sem config.js (ou com ?demo na URL) usa dados fictícios.
+import { criarDemo } from './dados-demo.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const fmtR = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtR0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const fmtN = new Intl.NumberFormat('pt-BR');
+const reais = (v) => (v == null || Number.isNaN(v) ? '—' : fmtR.format(v));
+const reais0 = (v) => (v == null || Number.isNaN(v) ? '—' : fmtR0.format(v));
+const pct = (v, casas = 1) => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`);
+const dataBR = (s) => (s ? new Date(s.length === 10 ? `${s}T12:00:00` : s).toLocaleDateString('pt-BR') : '—');
+const isoDia = (d) => d.toISOString().slice(0, 10);
+const diasAtras = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); return new Date(d.getTime() - n * 86400000); };
+const num = (v) => (v == null ? null : Number(v));
+
+let fonte;                 // camada de dados (demo ou Supabase)
+const cache = {};          // resultados já lidos nesta sessão
+let lojas = [];
+let parametros = {};
+let abaAtual = 'resumo';
+const abertos = new Set(); // grupos expandidos na aba Estoque
+let compraEditando = null;
+
+async function ler(chave, fn) {
+  if (!(chave in cache)) cache[chave] = await fn();
+  return cache[chave];
+}
+
+// ---------- Início ----------
+async function iniciar() {
+  const demo = new URLSearchParams(location.search).has('demo');
+  let config = null;
+  if (!demo) {
+    try { config = (await import('./config.js')).default; } catch { config = null; }
+  }
+  if (config) {
+    const { criarSupabase } = await import('./dados-supabase.js');
+    fonte = criarSupabase(config);
+  } else {
+    fonte = criarDemo();
+    $('#selo-demo').hidden = false;
+  }
+
+  const sessao = await fonte.sessao();
+  if (!sessao) return mostrarLogin();
+  $('#quem').textContent = sessao.email;
+  if (fonte.modo === 'real') $('#btn-sair').hidden = false;
+
+  let papel;
+  try { papel = await fonte.papel(); } catch (e) { return mostrarErroGeral(e); }
+  if (papel !== 'gestor') { $('#tela-negada').hidden = false; return; }
+
+  [lojas, parametros] = await Promise.all([fonte.lojas(), fonte.parametros()]);
+  $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
+  $('#painel').hidden = false;
+  ligarEventos();
+  trocarAba('resumo');
+  atualizarPendentes();
+}
+
+function mostrarLogin() {
+  $('#tela-login').hidden = false;
+  $('#form-login').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const msg = $('#login-msg');
+    const btn = $('#form-login button');
+    btn.disabled = true;
+    try {
+      await fonte.entrar($('#email').value.trim());
+      msg.textContent = 'Se o e-mail estiver cadastrado, o link chega em instantes. Abra-o neste mesmo navegador.';
+    } catch (e) {
+      msg.textContent = `Não foi possível enviar: ${e.message}`;
+    } finally { btn.disabled = false; }
+  });
+}
+
+function mostrarErroGeral(e) {
+  document.body.insertAdjacentHTML('beforeend', `<div class="cartao"><div class="erro">Erro ao ler o banco: ${esc(e.message)}</div></div>`);
+}
+
+function ligarEventos() {
+  $$('.abas button').forEach((b) => b.addEventListener('click', () => trocarAba(b.dataset.aba)));
+  ['#f-loja', '#f-periodo', '#f-situacao', '#f-meta'].forEach((s) => $(s).addEventListener('change', desenhar));
+  $('#f-busca').addEventListener('input', desenhar);
+  $('#f-meta').addEventListener('input', desenhar);
+  $('#btn-sair').addEventListener('click', async () => { await fonte.sair(); location.reload(); });
+  window.addEventListener('resize', () => { if (abaAtual === 'resumo') desenhar(); });
+}
+
+function trocarAba(aba) {
+  abaAtual = aba;
+  $$('.abas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aba === aba)));
+  $$('.aba').forEach((s) => { s.hidden = s.id !== `aba-${aba}`; });
+  $$('.filtros [data-so]').forEach((l) => { l.hidden = !l.dataset.so.split(' ').includes(aba); });
+  $('#f-loja').closest('label').hidden = aba === 'importacoes' || aba === 'margem';   // margem é do catálogo, não por loja
+  desenhar();
+}
+
+async function desenhar() {
+  const alvo = $(`#aba-${abaAtual}`);
+  try {
+    if (abaAtual === 'resumo') await desenharResumo(alvo);
+    if (abaAtual === 'estoque') await desenharEstoque(alvo);
+    if (abaAtual === 'margem') await desenharMargem(alvo);
+    if (abaAtual === 'compras') await desenharCompras(alvo);
+    if (abaAtual === 'importacoes') await desenharImportacoes(alvo);
+  } catch (e) {
+    alvo.innerHTML = `<div class="erro">Erro ao ler o banco: ${esc(e.message)}</div>`;
+  }
+}
+
+const lojaFiltro = () => (($('#f-loja').value) ? Number($('#f-loja').value) : null);
+const daLoja = (linhas) => { const l = lojaFiltro(); return l ? linhas.filter((x) => Number(x.loja_id) === l) : linhas; };
+const nomeLoja = (id) => lojas.find((l) => Number(l.id) === Number(id))?.nome ?? `Loja ${id}`;
+
+// ---------- Resumo ----------
+async function desenharResumo(alvo) {
+  const dias = Number($('#f-periodo').value);
+  const desde = isoDia(diasAtras(dias - 1));
+  const [lucro, giro] = await Promise.all([
+    ler('lucro90', () => fonte.lucroDia(isoDia(diasAtras(89)))),
+    ler('giro', () => fonte.giro()),
+  ]);
+  const linhas = daLoja(lucro).filter((r) => r.dia >= desde);
+  const soma = (k) => linhas.reduce((t, r) => t + num(r[k] ?? 0), 0);
+  const receita = soma('receita');
+  const custo = soma('custo');
+  const bruto = soma('lucro_bruto');
+  const semCusto = soma('itens_sem_custo');
+  const despesasPct = ((parametros.imposto_venda_pct ?? 0) + (parametros.taxa_cartao_pct ?? 0) + (parametros.comissao_pct ?? 0)) / 100;
+  const estimado = bruto - receita * despesasPct;
+
+  const estoque = daLoja(giro);
+  const pecas = estoque.reduce((t, r) => t + num(r.saldo), 0);
+  const valorCusto = estoque.reduce((t, r) => t + (num(r.valor_custo) ?? 0), 0);
+  const valorVenda = estoque.reduce((t, r) => t + num(r.valor_venda), 0);
+
+  // Série diária com dias sem venda em zero
+  const porDia = new Map();
+  for (let i = dias - 1; i >= 0; i--) porDia.set(isoDia(diasAtras(i)), { dia: isoDia(diasAtras(i)), receita: 0, custo: 0, lucro: 0 });
+  linhas.forEach((r) => { const d = porDia.get(r.dia); if (d) { d.receita += num(r.receita); d.custo += num(r.custo ?? 0); d.lucro += num(r.lucro_bruto); } });
+  const serie = [...porDia.values()];
+
+  const porLoja = lojas.filter((l) => !lojaFiltro() || Number(l.id) === lojaFiltro()).map((l) => {
+    const ls = linhas.filter((r) => Number(r.loja_id) === Number(l.id));
+    const rec = ls.reduce((t, r) => t + num(r.receita), 0);
+    const lb = ls.reduce((t, r) => t + num(r.lucro_bruto), 0);
+    return { nome: l.nome, receita: rec, lucro: lb, margem: rec ? lb / rec : null };
+  });
+
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Receita', reais0(receita), `${dias} dias`)}
+      ${bloco('Lucro bruto', reais0(bruto), `receita − custo de chegada`)}
+      ${bloco('Margem bruta', pct(receita ? bruto / receita : null), '')}
+      ${bloco('Resultado estimado', reais0(estimado), `após imposto ${parametros.imposto_venda_pct ?? 0}%, cartão ${parametros.taxa_cartao_pct ?? 0}% e comissão ${parametros.comissao_pct ?? 0}%`)}
+    </div>
+    ${semCusto ? `<p class="erro">${fmtN.format(semCusto)} ${semCusto === 1 ? 'item vendido está' : 'itens vendidos estão'} sem custo de chegada (peça sem compra registrada). O lucro desses itens aparece igual à receita: confira as compras.</p>` : ''}
+    <div class="painel-caixa">
+      <div class="caixa-topo">
+        <h3>Lucro bruto por dia</h3>
+        <button class="btn-link" id="ver-tabela">Ver como tabela</button>
+      </div>
+      <div id="grafico-wrap"></div>
+      <div id="tabela-dias" hidden></div>
+    </div>
+    <div class="painel-caixa">
+      <h3>Por loja</h3>
+      <div class="tabela-wrap"><table>
+        <thead><tr><th>Loja</th><th class="n">Receita</th><th class="n">Lucro bruto</th><th class="n">Margem</th></tr></thead>
+        <tbody>${porLoja.map((l) => `<tr><td>${esc(l.nome)}</td><td class="n">${reais0(l.receita)}</td><td class="n">${reais0(l.lucro)}</td><td class="n">${pct(l.margem)}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>
+    <div class="blocos">
+      ${bloco('Peças em estoque', fmtN.format(pecas), estoque[0] ? `saldo do PDV em ${dataBR(estoque[0].saldo_em)}` : 'sem saldo importado')}
+      ${bloco('Estoque a custo', reais0(valorCusto), 'custo de chegada')}
+      ${bloco('Estoque a preço de venda', reais0(valorVenda), valorCusto ? `${(valorVenda / valorCusto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}× o custo` : '')}
+    </div>`;
+
+  graficoBarras($('#grafico-wrap'), serie);
+  $('#tabela-dias').innerHTML = `<div class="tabela-wrap"><table>
+    <thead><tr><th>Dia</th><th class="n">Receita</th><th class="n">Custo</th><th class="n">Lucro bruto</th><th class="n">Margem</th></tr></thead>
+    <tbody>${serie.slice().reverse().map((d) => `<tr><td>${dataBR(d.dia)}</td><td class="n">${reais(d.receita)}</td><td class="n">${reais(d.custo)}</td><td class="n">${reais(d.lucro)}</td><td class="n">${pct(d.receita ? d.lucro / d.receita : null)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#ver-tabela').addEventListener('click', (ev) => {
+    const t = $('#tabela-dias'); const g = $('#grafico-wrap');
+    t.hidden = !t.hidden; g.hidden = !t.hidden;
+    ev.target.textContent = t.hidden ? 'Ver como tabela' : 'Ver como gráfico';
+  });
+}
+
+function bloco(rotulo, valor, det) {
+  return `<div class="bloco"><div class="rotulo">${esc(rotulo)}</div><div class="valor">${valor}</div>${det ? `<div class="det">${esc(det)}</div>` : ''}</div>`;
+}
+
+// Barras de uma série só (sem legenda); dica ao passar o mouse.
+function graficoBarras(wrap, serie) {
+  const L = Math.max(wrap.clientWidth || 600, 320);
+  const A = 240;
+  const m = { e: 64, d: 8, t: 10, b: 24 };
+  const w = L - m.e - m.d; const h = A - m.t - m.b;
+  const max = Math.max(0, ...serie.map((d) => d.lucro));
+  const min = Math.min(0, ...serie.map((d) => d.lucro));
+  const passo = passoBonito((max - min) / 4 || 1);
+  const topo = Math.ceil(max / passo) * passo || passo;
+  const base = Math.floor(min / passo) * passo;
+  const y = (v) => m.t + h - ((v - base) / (topo - base)) * h;
+  const largura = w / serie.length;
+  const bw = Math.max(2, largura - 2);              // 2px de respiro entre barras
+  const r = Math.min(4, bw / 2);
+  const marcas = [];
+  for (let v = base; v <= topo + 1e-9; v += passo) marcas.push(v);
+  const cadaRotulo = Math.ceil(serie.length / Math.max(2, Math.floor(w / 70)));
+
+  const barras = serie.map((d, i) => {
+    const x = m.e + i * largura + (largura - bw) / 2;
+    const y0 = y(0); const y1 = y(d.lucro);
+    if (d.lucro === 0) return '';
+    if (d.lucro > 0) {
+      const alt = y0 - y1; const rr = Math.min(r, alt);
+      return `<path class="barra" data-i="${i}" d="M${x},${y0} V${y1 + rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 + rr} V${y0} Z"/>`;
+    }
+    const alt = y1 - y0; const rr = Math.min(r, alt);
+    return `<path class="barra" data-i="${i}" d="M${x},${y0} V${y1 - rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 - rr} V${y0} Z"/>`;
+  }).join('');
+
+  wrap.innerHTML = `<svg class="grafico" viewBox="0 0 ${L} ${A}" role="img" aria-label="Lucro bruto por dia">
+    ${marcas.map((v) => `<line class="${v === 0 ? 'linha-zero' : 'linha-grade'}" x1="${m.e}" x2="${L - m.d}" y1="${y(v)}" y2="${y(v)}"/>
+      <text class="eixo" x="${m.e - 8}" y="${y(v) + 4}" text-anchor="end">${compacto(v)}</text>`).join('')}
+    ${serie.map((d, i) => (i % cadaRotulo === 0 ? `<text class="eixo" x="${m.e + i * largura + largura / 2}" y="${A - 6}" text-anchor="middle">${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</text>` : '')).join('')}
+    ${barras}
+    ${serie.map((d, i) => `<rect class="alvo" data-i="${i}" x="${m.e + i * largura}" y="${m.t}" width="${largura}" height="${h}"/>`).join('')}
+  </svg>`;
+
+  const dica = $('#dica');
+  $$('.alvo', wrap).forEach((alvo) => {
+    alvo.addEventListener('mousemove', (ev) => {
+      const d = serie[Number(alvo.dataset.i)];
+      $$('.barra', wrap).forEach((b) => b.classList.toggle('ativa', b.dataset.i === alvo.dataset.i));
+      dica.innerHTML = `<b>${dataBR(d.dia)}</b>
+        <div class="l"><span>Receita</span><span>${reais(d.receita)}</span></div>
+        <div class="l"><span>Custo</span><span>${reais(d.custo)}</span></div>
+        <div class="l"><span>Lucro bruto</span><span>${reais(d.lucro)}</span></div>
+        <div class="l"><span>Margem</span><span>${pct(d.receita ? d.lucro / d.receita : null)}</span></div>`;
+      dica.hidden = false;
+      const x = Math.min(ev.clientX + 14, window.innerWidth - dica.offsetWidth - 8);
+      dica.style.left = `${x}px`; dica.style.top = `${ev.clientY + 14}px`;
+    });
+    alvo.addEventListener('mouseleave', () => { dica.hidden = true; $$('.barra', wrap).forEach((b) => b.classList.remove('ativa')); });
+  });
+}
+
+function passoBonito(bruto) {
+  const p = 10 ** Math.floor(Math.log10(bruto));
+  const f = bruto / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+function compacto(v) {
+  if (Math.abs(v) >= 1000) return `R$ ${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`;
+  return `R$ ${v.toLocaleString('pt-BR')}`;
+}
+
+// ---------- Estoque e giro ----------
+function situacao(g) {
+  const parado = g.saldo > 0 && (!g.ultima || (Date.now() - new Date(g.ultima)) / 86400000 > 60);
+  if (parado) return { chave: 'parado', html: '<span class="tag critico">● Parado</span>' };
+  if (g.saldo > 0 && g.cobertura != null && g.cobertura < 15) return { chave: 'acabando', html: '<span class="tag atencao">▲ Acabando</span>' };
+  if (g.saldo > 0 && g.cobertura != null && g.cobertura > 120) return { chave: 'excesso', html: '<span class="tag atencao">◆ Excesso</span>' };
+  if (g.saldo <= 0) return { chave: 'zerado', html: '<span class="tag atencao">Zerado</span>' };
+  return { chave: 'ok', html: '<span class="tag bom">✓ Normal</span>' };
+}
+
+function filtraBusca(linhas) {
+  const b = $('#f-busca').value.trim().toLowerCase();
+  if (!b) return linhas;
+  return linhas.filter((r) => `${r.descricao} ${r.marca} ${r.referencia_use} ${r.fornecedor}`.toLowerCase().includes(b));
+}
+
+async function desenharEstoque(alvo) {
+  const giro = filtraBusca(daLoja(await ler('giro', () => fonte.giro())));
+  const grupos = new Map();
+  giro.forEach((r) => {
+    const k = `${r.produto_id}|${r.loja_id}`;
+    const g = grupos.get(k) || { k, descricao: r.descricao, referencia: r.referencia_use, marca: r.marca, loja_id: r.loja_id,
+      saldo: 0, v30: 0, v90: 0, ultima: null, valorCusto: 0, valorVenda: 0, skus: [] };
+    g.saldo += num(r.saldo); g.v30 += num(r.vendidos_30d); g.v90 += num(r.vendidos_90d);
+    if (r.ultima_venda && (!g.ultima || r.ultima_venda > g.ultima)) g.ultima = r.ultima_venda;
+    g.valorCusto += num(r.valor_custo) ?? 0; g.valorVenda += num(r.valor_venda);
+    g.skus.push(r);
+    grupos.set(k, g);
+  });
+  let lista = [...grupos.values()].map((g) => ({ ...g, cobertura: g.v30 > 0 ? Math.round(g.saldo / (g.v30 / 30)) : null }));
+  lista.forEach((g) => { g.sit = situacao(g); });
+  const filtro = $('#f-situacao').value;
+  if (filtro) lista = lista.filter((g) => g.sit.chave === filtro);
+  lista.sort((a, b) => b.valorCusto - a.valorCusto);
+
+  const parados = lista.filter((g) => g.sit.chave === 'parado');
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Peças', fmtN.format(lista.reduce((t, g) => t + g.saldo, 0)), `${lista.length} produtos por loja`)}
+      ${bloco('Valor a custo', reais0(lista.reduce((t, g) => t + g.valorCusto, 0)), '')}
+      ${bloco('Parado há 60+ dias', reais0(parados.reduce((t, g) => t + g.valorCusto, 0)), `${parados.length} ${parados.length === 1 ? 'produto' : 'produtos'}, a custo`)}
+    </div>
+    <div class="painel-caixa">
+      <p class="nota">Saldo vem do PDV (última foto diária). Clique numa linha para ver tamanhos e cores. Cobertura = quantos dias o saldo dura no ritmo de venda dos últimos 30 dias.</p>
+      ${lista.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Produto</th><th>Marca</th><th>Loja</th><th class="n">Saldo</th><th class="n">Vendidas 30d</th><th class="n">Cobertura</th><th>Última venda</th><th class="n">Valor a custo</th><th>Situação</th></tr></thead>
+        <tbody>${lista.map((g) => `
+          <tr class="grupo" data-k="${esc(g.k)}" tabindex="0" aria-expanded="${abertos.has(g.k)}">
+            <td>${esc(g.descricao)} <span class="nota">${esc(g.referencia)}</span></td><td>${esc(g.marca)}</td><td>${esc(nomeLoja(g.loja_id))}</td>
+            <td class="n">${fmtN.format(g.saldo)}</td><td class="n">${fmtN.format(g.v30)}</td>
+            <td class="n">${g.cobertura == null ? '—' : `${fmtN.format(g.cobertura)} dias`}</td>
+            <td>${dataBR(g.ultima)}</td><td class="n">${reais0(g.valorCusto)}</td><td>${g.sit.html}</td>
+          </tr>
+          ${abertos.has(g.k) ? g.skus.map((s) => `<tr class="detalhe"><td colspan="3">${esc(s.tamanho)} · ${esc(s.cor)}</td>
+            <td class="n">${fmtN.format(num(s.saldo))}</td><td class="n">${fmtN.format(num(s.vendidos_30d))}</td>
+            <td class="n">${s.cobertura_dias == null ? '—' : `${fmtN.format(num(s.cobertura_dias))} dias`}</td>
+            <td>${dataBR(s.ultima_venda)}</td><td class="n">${reais0(num(s.valor_custo))}</td><td></td></tr>`).join('') : ''}`).join('')}
+        </tbody></table></div>` : '<div class="vazio">Nenhum produto com esse filtro. Sem saldo importado do PDV ainda?</div>'}
+    </div>`;
+  $$('tr.grupo', alvo).forEach((tr) => {
+    const alternar = () => { abertos.has(tr.dataset.k) ? abertos.delete(tr.dataset.k) : abertos.add(tr.dataset.k); desenhar(); };
+    tr.addEventListener('click', alternar);
+    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternar(); } });
+  });
+}
+
+// ---------- Margem por produto ----------
+async function desenharMargem(alvo) {
+  const linhas = filtraBusca(await ler('margem', () => fonte.margemSku()));
+  const meta = Number($('#f-meta').value || 0) / 100;
+  const grupos = new Map();
+  linhas.forEach((r) => {
+    const k = r.produto_id ?? r.descricao;
+    const g = grupos.get(k) || { descricao: r.descricao, referencia: r.referencia_use, marca: r.marca, fornecedor: r.fornecedor, precos: [], custos: [] };
+    g.precos.push(num(r.preco_venda));
+    if (r.custo_medio != null) g.custos.push(num(r.custo_medio));
+    grupos.set(k, g);
+  });
+  const media = (a) => (a.length ? a.reduce((t, v) => t + v, 0) / a.length : null);
+  const lista = [...grupos.values()].map((g) => {
+    const preco = media(g.precos.filter((p) => p != null));
+    const custo = media(g.custos);
+    return { ...g, preco, custo, markup: custo ? preco / custo : null, margem: custo && preco ? (preco - custo) / preco : null,
+      faixa: Math.min(...g.precos) !== Math.max(...g.precos) };
+  }).sort((a, b) => (a.margem ?? -1) - (b.margem ?? -1));
+  const abaixo = lista.filter((g) => g.margem != null && g.margem < meta);
+  const semCusto = lista.filter((g) => g.margem == null);
+  const comMargem = lista.filter((g) => g.margem != null);
+
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Margem média', pct(media(comMargem.map((g) => g.margem))), 'média simples dos produtos')}
+      ${bloco('Abaixo da meta', fmtN.format(abaixo.length), `meta de ${pct(meta, 0)}`)}
+      ${bloco('Sem custo', fmtN.format(semCusto.length), 'sem compra registrada')}
+    </div>
+    <div class="painel-caixa">
+      <p class="nota">Custo de chegada = preço na nota + frete, impostos de entrada e outras despesas da compra, rateados pelo valor. Margem = (preço − custo) ÷ preço. Os piores primeiro.</p>
+      ${lista.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Produto</th><th>Marca</th><th>Fornecedor</th><th class="n">Preço de venda</th><th class="n">Custo de chegada</th><th class="n">Markup</th><th class="n">Margem</th></tr></thead>
+        <tbody>${lista.map((g) => `<tr>
+          <td>${esc(g.descricao)} <span class="nota">${esc(g.referencia)}</span></td><td>${esc(g.marca)}</td><td>${esc(g.fornecedor)}</td>
+          <td class="n">${g.faixa ? 'média ' : ''}${reais(g.preco)}</td><td class="n">${reais(g.custo)}</td>
+          <td class="n">${g.markup == null ? '—' : `${g.markup.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}×`}</td>
+          <td class="n">${g.margem == null ? '<span class="tag atencao">sem custo</span>' : g.margem < meta ? `<span class="baixa">▼ ${pct(g.margem)}</span>` : pct(g.margem)}</td>
+        </tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhum produto. O cadastro vem do PDV.</div>'}
+    </div>`;
+}
+
+// ---------- Compras ----------
+async function atualizarPendentes() {
+  const compras = await ler('compras', () => fonte.compras());
+  const n = compras.filter((c) => !c.custos_conferidos).length;
+  $('#pend').hidden = !n; $('#pend').textContent = n;
+}
+
+async function desenharCompras(alvo) {
+  const compras = daLoja(await ler('compras', () => fonte.compras()))
+    .slice().sort((a, b) => Number(a.custos_conferidos) - Number(b.custos_conferidos) || b.data_entrada.localeCompare(a.data_entrada));
+  const pendentes = compras.filter((c) => !c.custos_conferidos);
+
+  alvo.innerHTML = `
+    <div class="painel-caixa">
+      <p class="nota">A entrada é feita no PDV: loja, nota, fornecedor e valor dos produtos chegam de lá e não mudam aqui.
+      Os gestores só completam o que o PDV não tem: frete, impostos de entrada (antecipação de ICMS/DIFAL) e outras despesas.
+      ${pendentes.length ? `<strong>${pendentes.length} ${pendentes.length === 1 ? 'compra aguarda' : 'compras aguardam'} conferência.</strong>` : ''}</p>
+      ${compras.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Entrada</th><th>Nota (PDV)</th><th>Fornecedor</th><th>Loja</th><th class="n">Peças</th><th class="n">Produtos</th><th class="n">Frete + impostos + outras</th><th class="n">Acréscimo</th><th>Custos</th><th></th></tr></thead>
+        <tbody>${compras.map((c) => linhaCompra(c)).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma compra importada do PDV ainda.</div>'}
+    </div>`;
+
+  $$('[data-editar]', alvo).forEach((b) => b.addEventListener('click', () => { compraEditando = Number(b.dataset.editar); desenhar(); }));
+  const form = $('#form-custos', alvo);
+  if (form) ligarFormCustos(form, compras.find((c) => Number(c.id) === compraEditando));
+}
+
+function linhaCompra(c) {
+  const extras = num(c.frete) + num(c.impostos_entrada) + num(c.outras_despesas);
+  const linha = `<tr class="${c.custos_conferidos ? '' : 'pendente'}">
+    <td>${dataBR(c.data_entrada)}</td><td>${esc(c.documento_use)}</td><td>${esc(c.fornecedor ?? '—')} ${c.uf ? `<span class="nota">${esc(c.uf)}</span>` : ''}</td>
+    <td>${esc(c.loja ?? nomeLoja(c.loja_id))}</td><td class="n">${fmtN.format(num(c.pecas))}</td><td class="n">${reais(num(c.valor_produtos))}</td>
+    <td class="n">${reais(extras)}</td><td class="n">${pct(num(c.acrescimo_pct))}</td>
+    <td>${c.custos_conferidos ? '<span class="tag bom">✓ Conferidos</span>' : '<span class="tag atencao">▲ Pendentes</span>'}</td>
+    <td><button class="btn-link" data-editar="${c.id}">${c.custos_conferidos ? 'Editar' : 'Completar custos'}</button></td></tr>`;
+  if (Number(c.id) !== compraEditando) return linha;
+  return `${linha}<tr class="detalhe"><td colspan="10">
+    <form id="form-custos" class="form-custos">
+      <label>Frete (R$)<input name="frete" type="number" min="0" step="0.01" value="${num(c.frete)}"></label>
+      <label>Impostos de entrada (R$)<input name="impostos_entrada" type="number" min="0" step="0.01" value="${num(c.impostos_entrada)}"></label>
+      <label>Outras despesas (R$)<input name="outras_despesas" type="number" min="0" step="0.01" value="${num(c.outras_despesas)}"></label>
+      <label class="marcar"><input name="custos_conferidos" type="checkbox" ${c.custos_conferidos ? 'checked' : ''}> Custos conferidos</label>
+      <div class="acoes"><button class="btn" type="submit">Salvar</button><button class="btn btn-sec" type="button" data-cancelar>Cancelar</button></div>
+      <p class="previa" aria-live="polite"></p>
+    </form></td></tr>`;
+}
+
+function ligarFormCustos(form, compra) {
+  const previa = $('.previa', form);
+  const ler = () => ({
+    frete: Number(form.frete.value || 0), impostos_entrada: Number(form.impostos_entrada.value || 0),
+    outras_despesas: Number(form.outras_despesas.value || 0), custos_conferidos: form.custos_conferidos.checked,
+  });
+  const atualizar = () => {
+    const v = ler(); const extras = v.frete + v.impostos_entrada + v.outras_despesas;
+    const acr = extras / num(compra.valor_produtos);
+    previa.textContent = `Acréscimo de ${pct(acr)} sobre ${reais(num(compra.valor_produtos))} em produtos: uma peça de R$ 100,00 na nota passa a custar ${reais(100 * (1 + acr))}.`;
+  };
+  form.addEventListener('input', atualizar); atualizar();
+  $('[data-cancelar]', form).addEventListener('click', () => { compraEditando = null; desenhar(); });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const v = ler();
+    if ([v.frete, v.impostos_entrada, v.outras_despesas].some((x) => !(x >= 0))) { previa.textContent = 'Valores não podem ser negativos.'; return; }
+    $('button[type=submit]', form).disabled = true;
+    try {
+      await fonte.salvarCustos(Number(compra.id), v);
+      compraEditando = null;
+      ['compras', 'margem', 'giro'].forEach((k) => delete cache[k]);
+      await atualizarPendentes();
+      desenhar();
+    } catch (e) {
+      previa.textContent = `Não salvou: ${e.message}`;
+      $('button[type=submit]', form).disabled = false;
+    }
+  });
+}
+
+// ---------- Importações ----------
+async function desenharImportacoes(alvo) {
+  const imps = await ler('importacoes', () => fonte.importacoes());
+  const rotStatus = { ok: '<span class="tag bom">✓ OK</span>', erro: '<span class="tag critico">● Erro</span>',
+    divergente: '<span class="tag atencao">▲ Divergente</span>', processando: '<span class="tag atencao">… Processando</span>' };
+  alvo.innerHTML = `<div class="painel-caixa">
+    <p class="nota">Cada leitura de dados do PDV (cadastro, entradas, vendas, saldos) fica registrada aqui. O mesmo arquivo nunca entra duas vezes.</p>
+    ${imps.length ? `<div class="tabela-wrap"><table>
+      <thead><tr><th>Quando</th><th>Tipo</th><th>Origem</th><th>Período</th><th class="n">Linhas lidas</th><th class="n">Novas</th><th>Situação</th></tr></thead>
+      <tbody>${imps.map((i) => `<tr><td>${new Date(i.criado_em).toLocaleString('pt-BR')}</td><td>${esc(i.tipo)}</td><td>${esc(i.origem)}</td>
+        <td>${dataBR(i.periodo_de)} a ${dataBR(i.periodo_ate)}</td><td class="n">${fmtN.format(i.linhas_lidas)}</td><td class="n">${fmtN.format(i.linhas_novas)}</td>
+        <td>${rotStatus[i.status] ?? esc(i.status)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="vazio">Nenhuma importação ainda. O importador será feito quando o fornecedor do PDV enviar a API ou os relatórios do PDV.</div>'}
+  </div>`;
+}
+
+iniciar().catch(mostrarErroGeral);

@@ -1,0 +1,55 @@
+// Dados reais: Supabase, esquema "lojas". Tudo passa pelas políticas do banco
+// (RLS): este arquivo não decide quem vê custo, o banco decide.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+function checar({ data, error }) {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export function criarSupabase({ url, chavePublica }) {
+  const sb = createClient(url, chavePublica, { db: { schema: 'lojas' } });
+
+  // Lê tudo de uma visão em páginas de 1000 (limite padrão da API).
+  async function tudo(visao, colunas = '*', filtro = (q) => q) {
+    const linhas = [];
+    for (let de = 0; ; de += 1000) {
+      const parte = checar(await filtro(sb.from(visao).select(colunas)).range(de, de + 999));
+      linhas.push(...parte);
+      if (parte.length < 1000) return linhas;
+    }
+  }
+
+  return {
+    modo: 'real',
+    async sessao() {
+      const { data } = await sb.auth.getSession();
+      return data.session ? { email: data.session.user.email } : null;
+    },
+    // Link de acesso por e-mail. Só entra quem já foi cadastrado (shouldCreateUser: false).
+    async entrar(email) {
+      checar(await sb.auth.signInWithOtp({
+        email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
+      }));
+    },
+    async sair() { await sb.auth.signOut(); },
+    async papel() { return checar(await sb.rpc('papel_atual')); },
+    async lojas() { return tudo('loja', 'id, nome', (q) => q.eq('ativa', true).order('id')); },
+    async parametros() {
+      const linhas = await tudo('parametro', 'chave, valor');
+      return Object.fromEntries(linhas.map((p) => [p.chave, Number(p.valor)]));
+    },
+    async lucroDia(desde) { return tudo('lucro_realizado_dia', '*', (q) => q.gte('dia', desde)); },
+    async margemSku() { return tudo('margem_sku'); },
+    async giro() { return tudo('giro_sku'); },
+    async compras() { return tudo('compra_resumo', '*', (q) => q.order('data_entrada', { ascending: false })); },
+    async salvarCustos(id, campos) {
+      const feito = checar(await sb.from('compra').update(campos).eq('id', id).select('id'));
+      if (!feito.length) throw new Error('O banco não aceitou a alteração (sem permissão?).');
+    },
+    async importacoes() {
+      return tudo('importacao', 'id, tipo, origem, periodo_de, periodo_ate, linhas_lidas, linhas_novas, status, criado_em',
+        (q) => q.order('criado_em', { ascending: false }).limit(50));
+    },
+  };
+}

@@ -52,7 +52,7 @@ begin
     perform set_config('request.jwt.claims',
       json_build_object('sub', papel.uid, 'role', case when papel.uid is null then 'anon' else 'authenticated' end)::text, true);
     execute 'set local role ' || case when papel.uid is null then 'anon' else 'authenticated' end;
-    foreach q in array array['sku','saldo_use','venda','venda_item','compra','compra_item','fornecedor','venda_item_custo','margem_sku','lucro_realizado_dia','venda_cliente','perfil'] loop
+    foreach q in array array['sku','saldo_use','venda','venda_item','compra','compra_item','fornecedor','venda_item_custo','margem_sku','lucro_realizado_dia','estoque_atual','giro_sku','compra_resumo','venda_cliente','perfil'] loop
       begin
         execute format('select count(*) from lojas.%I', q) into n;
         r := r || ' ' || q || '=' || n;

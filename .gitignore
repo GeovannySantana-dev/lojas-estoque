@@ -6,3 +6,4 @@ supabase/.branches/
 node_modules/
 __pycache__/
 .venv/
+painel/config.js
