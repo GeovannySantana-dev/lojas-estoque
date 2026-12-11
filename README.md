@@ -171,7 +171,9 @@ No Gerenciador do WhatsApp → Modelos de mensagem → Criar modelo, para cada l
 1. Categoria **Utilidade**; nome **exatamente** igual à coluna `nome` (ex.: `pedido_separado`); idioma
    **Português (BR)** (`pt_BR`).
 2. Corpo igual à coluna `corpo`, com `{{1}}`, `{{2}}`… e os exemplos da coluna `variaveis`.
-3. Depois de **aprovado**, um gestor liga: `update lojas.modelo_mensagem set ativo = true where nome = '…';`
+3. Depois de **aprovado**, um gestor liga no painel: botão **Avisos** (só aparece para gestor) → **Ligar**.
+   O banco só deixa gestor mudar; a vendedora vê apenas os avisos ligados. Na demonstração:
+   `atendimento.html?demo&papel=gestor`.
    Se a Meta mudar a categoria para marketing, **não ligue**: reescreva sem tom de oferta e mande de novo.
 
 Custo: cerca de R$ 0,035 por aviso entregue (e grátis se a janela ainda estiver aberta). Respostas dentro
@@ -185,4 +187,4 @@ vendedora manda pelo app do celular (coexistência) continua grátis.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência diária: saldo calculado × saldo do PDV.
 5. WhatsApp: ligar o número oficial de cada loja e testar as sugestões e o envio de verdade.
-6. Cadastrar e aprovar os 4 avisos de utilidade na Meta; botão para o gestor ligar/desligar no painel.
+6. Cadastrar e aprovar os 4 avisos de utilidade na Meta e ligá-los pelo botão **Avisos**.

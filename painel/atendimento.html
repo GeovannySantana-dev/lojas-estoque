@@ -16,6 +16,7 @@
     </div>
     <div class="topo-dir">
       <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
+      <button id="btn-avisos" class="btn-link" hidden>Avisos</button>
       <span id="quem" class="quem"></span>
       <button id="btn-sair" class="btn-link" hidden>Sair</button>
     </div>
@@ -35,6 +36,18 @@
   <section id="tela-negada" class="cartao" hidden>
     <h2>Sem acesso</h2>
     <p>Seu usuário ainda não foi ligado a uma loja. Peça a um gestor para cadastrar você.</p>
+  </section>
+
+  <section id="tela-avisos" class="cartao avisos-gestor" hidden>
+    <div class="avisos-topo">
+      <h2>Avisos de utilidade (mensagens modelo)</h2>
+      <button id="btn-voltar" class="btn btn-sec">Voltar ao atendimento</button>
+    </div>
+    <p class="nota">Cada aviso precisa ser cadastrado no Gerenciador do WhatsApp com o <strong>mesmo nome e texto</strong>,
+      categoria <strong>Utilidade</strong>, idioma Português (BR). Só ligue depois que a Meta aprovar.
+      Se a Meta mudar a categoria para marketing, deixe desligado.</p>
+    <ul id="lista-avisos" class="lista-avisos"></ul>
+    <p id="avisos-msg" class="nota" role="status"></p>
   </section>
 
   <main id="atendimento" class="atd" hidden>

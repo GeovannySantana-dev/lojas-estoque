@@ -60,8 +60,8 @@ async function iniciar() {
     $('#f-loja').hidden = false;
     $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   }
-  modelos = await fonte.modelos().catch(() => []);
-  $('#modelo-sel').innerHTML = modelos.map((m) => `<option value="${esc(m.nome)}">${esc(m.titulo)}</option>`).join('');
+  await carregarModelos();
+  if (papel === 'gestor') $('#btn-avisos').hidden = false;
   $('#atendimento').hidden = false;
   ligarEventos();
   await carregarLista();
@@ -114,6 +114,63 @@ function ligarEventos() {
   $('#modelo-sel').addEventListener('change', desenharCamposModelo);
   $('#modelo-campos').addEventListener('input', desenharPreviaModelo);
   $('#btn-enviar-modelo').addEventListener('click', enviarModelo);
+  $('#btn-avisos').addEventListener('click', abrirAvisos);
+  $('#btn-voltar').addEventListener('click', fecharAvisos);
+  $('#lista-avisos').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-nome]');
+    if (b) alternarAviso(b.dataset.nome, b.dataset.ligar === '1', b);
+  });
+}
+
+// Avisos que a vendedora pode usar (só os ligados).
+async function carregarModelos() {
+  modelos = await fonte.modelos().catch(() => []);
+  $('#modelo-sel').innerHTML = modelos.map((m) => `<option value="${esc(m.nome)}">${esc(m.titulo)}</option>`).join('');
+}
+
+// ---------- Gestor: ligar/desligar avisos ----------
+async function abrirAvisos() {
+  $('#atendimento').hidden = true;
+  $('#tela-avisos').hidden = false;
+  $('#avisos-msg').textContent = '';
+  await desenharAvisos();
+}
+
+async function fecharAvisos() {
+  $('#tela-avisos').hidden = true;
+  $('#atendimento').hidden = false;
+  await carregarModelos();
+  if (atual) { $('#aviso-modelo').hidden = true; atualizarBotaoEnviar(); }
+}
+
+async function desenharAvisos() {
+  let todos;
+  try { todos = await fonte.todosModelos(); }
+  catch (e) { $('#lista-avisos').innerHTML = `<li class="erro">Não foi possível ler os avisos: ${esc(e.message)}</li>`; return; }
+  $('#lista-avisos').innerHTML = todos.map((m) => `
+    <li>
+      <div class="cab">
+        <strong>${esc(m.titulo)}</strong>
+        <code>${esc(m.nome)}</code>
+        <span class="tag ${m.ativo ? 'ligado' : 'desligado'}">${m.ativo ? 'Ligado' : 'Desligado'}</span>
+        <button class="btn ${m.ativo ? 'btn-sec' : ''}" data-nome="${esc(m.nome)}" data-ligar="${m.ativo ? '0' : '1'}">${m.ativo ? 'Desligar' : 'Ligar'}</button>
+      </div>
+      <p class="corpo">${esc(m.corpo)}</p>
+      <p class="nota">Quando usar: ${esc(m.quando_usar)}${m.observacao ? ` <strong>Atenção:</strong> ${esc(m.observacao)}` : ''}</p>
+    </li>`).join('') || '<li class="vazio">Nenhum aviso cadastrado.</li>';
+}
+
+async function alternarAviso(nome, ligar, botao) {
+  if (ligar && !confirm(`Ligar o aviso "${nome}"?\n\nSó ligue se a Meta já APROVOU este modelo, com o mesmo nome e texto, na categoria UTILIDADE. Se não estiver aprovado, o envio vai falhar.`)) return;
+  botao.disabled = true;
+  try {
+    await fonte.ligarModelo(nome, ligar);
+    $('#avisos-msg').textContent = ligar ? `"${nome}" ligado: já aparece para as vendedoras.` : `"${nome}" desligado.`;
+    await desenharAvisos();
+  } catch (e) {
+    $('#avisos-msg').textContent = `Não foi possível mudar: ${e.message}`;
+    botao.disabled = false;
+  }
 }
 
 // ---------- Aviso (mensagem modelo de utilidade) ----------

@@ -41,6 +41,18 @@
 .aviso-modelo select, .modelo-campos input { width: 100%; box-sizing: border-box; margin: 2px 0 6px; }
 .modelo-campos label { display: block; font-size: 13px; }
 .previa-modelo { max-width: none; margin: 4px 0 8px; white-space: pre-wrap; }
+.avisos-gestor { max-width: 860px; margin: 16px auto; }
+.avisos-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.avisos-topo h2 { margin: 0; }
+.lista-avisos { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.lista-avisos li { border: 1px solid var(--borda); border-radius: 8px; padding: 12px; }
+.lista-avisos .cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lista-avisos .cab strong { font-size: 15px; }
+.lista-avisos code { font-size: 12px; }
+.lista-avisos .cab button { margin-left: auto; }
+.lista-avisos .corpo { margin: 8px 0 4px; white-space: pre-wrap; }
+.tag.ligado { color: var(--bom); border: 1px solid var(--bom); }
+.tag.desligado { border: 1px solid var(--borda); opacity: .75; }
 .dia-sep { align-self: center; font-size: 12px; color: var(--texto-2); padding: 4px 0; }
 
 .resposta { border-top: 1px solid var(--borda); background: var(--superficie); padding: 12px 16px; display: grid; gap: 8px; }

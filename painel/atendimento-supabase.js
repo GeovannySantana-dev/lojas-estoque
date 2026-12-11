@@ -67,6 +67,16 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
       return checar(await sb.from('modelo_mensagem')
         .select('nome, titulo, quando_usar, corpo, variaveis, observacao').eq('ativo', true).order('titulo'));
     },
+    // Tela do gestor: todos os avisos, ligados ou não.
+    async todosModelos() {
+      return checar(await sb.from('modelo_mensagem')
+        .select('nome, titulo, quando_usar, corpo, variaveis, observacao, ativo').order('titulo'));
+    },
+    // O banco só deixa o gestor mudar "ativo" (as outras pessoas não mudam nenhuma linha).
+    async ligarModelo(nome, ativo) {
+      const linhas = checar(await sb.from('modelo_mensagem').update({ ativo }).eq('nome', nome).select('nome'));
+      if (!linhas.length) throw new Error('Sem permissão: só gestor liga ou desliga avisos.');
+    },
     async enviarModelo(conversaId, modelo, variaveis) {
       return chamar('enviar', { conversa_id: conversaId, modelo, variaveis });
     },

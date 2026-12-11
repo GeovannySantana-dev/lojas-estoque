@@ -126,7 +126,7 @@ function sugestoesDemo(conversa) {
   ], alerta: '', consultas };
 }
 
-// Os mesmos avisos de utilidade da migração 0006 (na demonstração, todos já "aprovados").
+// Os mesmos avisos de utilidade da migração 0006 (na demonstração, três já "aprovados").
 const nomeC = { rotulo: 'Nome da cliente', exemplo: 'Mariana', preencher: 'nome_cliente' };
 const lojaV = { rotulo: 'Loja', exemplo: 'Loja Centro', preencher: 'loja' };
 const MODELOS = [
@@ -134,21 +134,21 @@ const MODELOS = [
     quando_usar: 'A cliente encomendou uma peça (tamanho ou cor que faltava) e ela chegou.',
     corpo: 'Olá, {{1}}! A peça que você encomendou, {{2}}, chegou na {{3}} e fica reservada até {{4}}. Responda esta mensagem se quiser combinar a retirada.',
     variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'blazer off-white G' }, lojaV, { rotulo: 'Reservada até', exemplo: 'sexta, 20/12' }],
-    observacao: 'Só para encomenda que a cliente pediu. Aviso de "voltou ao estoque" sem pedido é marketing.' },
+    observacao: 'Só para encomenda que a cliente pediu. Aviso de "voltou ao estoque" sem pedido é marketing.', ativo: true },
   { nome: 'pedido_separado', titulo: 'Peça separada',
     quando_usar: 'A cliente pediu para separar uma peça e a reserva está pronta.',
     corpo: 'Olá, {{1}}! A peça {{2}} está separada para você na {{3}} até {{4}}. Qualquer dúvida, é só responder esta mensagem.',
     variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'vestido midi linho M' }, lojaV, { rotulo: 'Separada até', exemplo: 'sábado, 14/12' }],
-    observacao: null },
+    observacao: null, ativo: true },
   { nome: 'retorno_atendimento', titulo: 'Retomar atendimento',
     quando_usar: 'A cliente perguntou algo, a loja não respondeu em 24 h e agora tem a resposta.',
     corpo: 'Olá, {{1}}! Aqui é da {{2}}, sobre a sua pergunta: {{3}}. Responda esta mensagem para continuarmos o atendimento.',
     variaveis: [nomeC, lojaV, { rotulo: 'Assunto', exemplo: 'o vestido midi no tamanho M' }],
-    observacao: 'Pode ser reclassificado como marketing pela Meta. Nunca colocar preço, desconto ou novidade no assunto.' },
+    observacao: 'Pode ser reclassificado como marketing pela Meta. Nunca colocar preço, desconto ou novidade no assunto.', ativo: false },
   { nome: 'troca_disponivel', titulo: 'Troca pronta',
     quando_usar: 'A troca que a cliente pediu já pode ser retirada.',
     corpo: 'Olá, {{1}}! A troca da peça {{2}} já pode ser retirada na {{3}}. Traga o cupom da compra ou mostre esta mensagem no caixa.',
-    variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'calça pantalona preta 40' }, lojaV], observacao: null },
+    variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'calça pantalona preta 40' }, lojaV], observacao: null, ativo: true },
 ];
 
 export function criarAtendimentoDemo() {
@@ -157,7 +157,8 @@ export function criarAtendimentoDemo() {
     async sessao() { return { email: 'vendedora@exemplo.invalid' }; },
     async entrar() {},
     async sair() {},
-    async papel() { return 'vendedora'; },
+    // ?demo&papel=gestor mostra a tela como gestor (botão Avisos).
+    async papel() { return new URLSearchParams(location.search).get('papel') === 'gestor' ? 'gestor' : 'vendedora'; },
     async lojas() { return LOJAS; },
     async conversas() {
       return CONVERSAS.map(ultimaDe).sort((a, b) => b.ultima_msg_em.localeCompare(a.ultima_msg_em));
@@ -192,7 +193,9 @@ export function criarAtendimentoDemo() {
       setTimeout(() => { m.status_envio = 'lida'; }, 5000);
       return { ok: true, id: m.id };
     },
-    async modelos() { return MODELOS; },
+    async modelos() { return MODELOS.filter((m) => m.ativo); },
+    async todosModelos() { return MODELOS; },
+    async ligarModelo(nome, ativo) { MODELOS.find((m) => m.nome === nome).ativo = ativo; },
     async enviarModelo(conversaId, nome, vals) {
       await new Promise((r) => setTimeout(r, 500));
       const c = CONVERSAS.find((x) => x.id === conversaId);
