@@ -37,15 +37,19 @@ supabase/
     0004_atendimento_whatsapp.sql  números, contatos, conversas, mensagens e sugestões do WhatsApp
     0005_envio_pelo_painel.sql     envio pelo painel e situação de cada mensagem (enviada, entregue, lida, falhou)
     0006_modelos_utilidade.sql     avisos de utilidade (mensagens modelo) para depois das 24 horas
+    0007_importador_use.sql        importador da API da USE: fotos de saldo, custo da USE, agenda e teto de créditos
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
     enviar/                   envia pela API oficial a resposta que a vendedora escreveu
+    importar-use/             lê a API da USE (lojas, saldos, produtos, vendas) e grava no banco
+    use-simulador/            SÓ PARA TESTE: imita a API da USE com dados fictícios (não fica publicado)
   tests/
     permissoes.sql            cria dados fictícios, testa cada papel e desfaz tudo
     atendimento.sql           mesmo esquema, para as conversas do WhatsApp
     envio.sql                 mesmo esquema, para o envio pelo painel
     modelos.sql               mesmo esquema, para os avisos de utilidade
+    importador.sql            mesmo esquema, para as funções de gravação do importador
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -180,9 +184,57 @@ Custo: cerca de R$ 0,035 por aviso entregue (e grátis se a janela ainda estiver
 das 24 horas são de serviço: 1.000 grátis por número por mês, depois cerca de R$ 0,035 cada. O que a
 vendedora manda pelo app do celular (coexistência) continua grátis.
 
+## Importador da USE
+
+A função `importar-use` lê a API da USE (DSConnect) **só para leitura** e grava no banco. Roda sozinha,
+uma vez por dia, de madrugada (pg_cron chama a cada 10 minutos entre 05:00 e 07:50 de Brasília até a
+rodada do dia terminar). Cada rodada faz, em ordem:
+
+1. **Lojas** (`/api/v1/lojas`): cria ou atualiza as lojas pelo código da USE.
+2. **Saldos** de cada loja (`/api/v2/saldos`): uma "foto" do estoque do dia. A foto só passa a valer
+   quando a última página chega, então o painel nunca mostra uma leitura pela metade. Grava também o
+   `custoReal` da USE (só gestores veem), usado na margem enquanto não houver compra lançada.
+3. **Produtos alterados** (`/api/v1/produtos-data-ultima-alteracao`): descrição, marca, coleção.
+4. **Vendas** de cada loja (`/api/v1/vendas`): cupom, itens e cancelamentos. O custo da peça é congelado
+   na hora. **O cliente da venda não é gravado.**
+
+A primeira rodada lê o catálogo inteiro e 90 dias de vendas; as seguintes leem só o que mudou desde a
+rodada anterior.
+
+**Créditos.** Cada chamada à USE gasta crédito (1 por chamada, 5 nas listas de vendas, mais 1 a cada
+100 KB). A rodada conta tudo e **para** se passar do teto (`teto_creditos_dia`, 400; na primeira rodada
+`teto_primeira_rodada`, 1500). Uma rodada normal das lojas atuais deve ficar em torno de 50 créditos.
+O portal da USE é a conta oficial; a contagem do importador é uma estimativa.
+
+**Segurança.** A chave fica só nos segredos do Supabase (`USE_API_KEY`). A função só aceita chamadas
+com o código interno guardado na tabela `importador_config` (que nenhum login enxerga) e só chama a USE
+rodando em São Paulo, porque a USE recusa tráfego de fora do Brasil.
+
+**Configuração** (tabela `lojas.importador_config`, editar pelo editor SQL):
+
+| Chave | Para quê |
+|---|---|
+| `ligado` | `true` liga a rodada diária (começa `false`) |
+| `teto_creditos_dia` / `teto_primeira_rodada` | limite de créditos por rodada |
+| `historico_vendas_dias` | quantos dias de vendas a primeira rodada traz |
+| `url_funcao` | endereço da função `importar-use` do projeto |
+
+**Para ligar:**
+
+1. Na USE (portal DSConnect), pegar a chave de API e colocar em *Edge Functions → Secrets* como
+   `USE_API_KEY`.
+2. Rodar a descoberta, que gasta uns 10 créditos e guarda só os **nomes** dos campos (nenhum dado):
+   `select lojas.use_chamar_importador('descoberta');` e conferir em `lojas.importacao`.
+3. Conferidos os campos, `update lojas.importador_config set valor = 'true' where chave = 'ligado';`.
+4. Acompanhar pela aba **Importações** do painel ou por `lojas.importacao` (tipo `rodada`).
+
+Testado em 12/12/2026 de ponta a ponta com o `use-simulador` (2 lojas, 1.500 saldos, 300 produtos,
+30 vendas cada): primeira rodada, rodada do dia seguinte, rodada repetida no mesmo dia, venda cancelada,
+item desconhecido, teto de créditos e chamadas sem código (recusadas). Tudo apagado depois.
+
 ## Próximos passos
 
-1. Importador do PDV (API, hub ou arquivo diário), conforme o que o fornecedor do PDV oferecer.
+1. Colocar a chave da USE, rodar a descoberta e ligar o importador (veja **Importador da USE**).
 2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência diária: saldo calculado × saldo do PDV.
