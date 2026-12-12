@@ -45,6 +45,34 @@ begin
   r := r || ' margem=' || (select round(margem_bruta, 3) from lojas.margem_sku m join lojas.sku s on s.id = m.sku_id
                             where s.codigo_barras = '7890000000011');
 
+  -- Formato REAL da USE (descoberta de 12/12): sem código de barras, código único em lista,
+  -- marca/departamento como objeto, itens com codigo/cores/qtde/prcVenda/valorLiquido/vendedor.
+  perform lojas.use_gravar_saldos('901', current_date, '[
+    {"loja":"901","referencia":"R-REAL","cor":"AZUL","tamanho":"P","saldo":4,"precoVendaAtual":100,"custoReal":40,
+     "produto":9990777,"codBarra":null,"produtoCodigoUnico":[]},
+    {"loja":"901","referencia":"R-REAL","cor":"VERDE","tamanho":"P","saldo":1,"precoVendaAtual":100,"custoReal":40,
+     "produto":9990777,"codBarra":null,"produtoCodigoUnico":[]}]', true);
+  perform lojas.use_gravar_produtos('[{"referencia":"R-REAL","descricao":"BLUSA REAL","marca":{"codigo":3,"descricao":"MARCA OBJ"},
+     "departamento":{"codigo":1,"descricao":"BLUSAS"},"colecao":null}]');
+  o := lojas.use_gravar_vendas('901', '[{"loja":901,"codigo":7001,"emissao":"2026-12-11T00:00:00","hora":"10.05","valorTotal":180,"excluido":0,
+     "cliente":{"nome":"NAO GRAVAR","cpf":"11111111111"},
+     "itens":[{"item":"001","codigo":9990777,"referencia":"R-REAL","tamanho":"P","cores":[{"codigo":5,"descricao":"VERDE"}],
+               "qtde":2,"prcVenda":100,"valorLiquido":180,"codigoBarra":null,"codigosUnicos":[],
+               "vendedor":{"nome":"VENDEDORA X","cpf":"22222222222"}},
+              {"item":"002","codigo":9990888,"referencia":"R-NOVA","tamanho":"M","cores":[{"codigo":2,"descricao":"ROSA"}],
+               "descricao":"SAIA SEM SALDO","qtde":1,"prcVenda":50,"valorLiquido":50,"prcCompra":20,"codigoBarra":null}]}]', null);
+  r := r || E'\nreal: skus=' || (select string_agg(codigo_barras, ',' order by codigo_barras) from lojas.sku where codigo_use = '9990777')
+         || ' produto=' || (select p.descricao || '/' || coalesce(m.nome, '-') || '/' || coalesce(p.categoria, '-')
+                            from lojas.produto p left join lojas.marca m on m.id = p.marca_id where p.referencia_use = 'R-REAL')
+         || ' venda=' || o::text
+         || ' item=' || (select string_agg(s.cor || ' q' || vi.quantidade || ' liq' || (vi.quantidade * vi.preco_unit - vi.desconto), ' + ' order by vi.id)
+                         from lojas.venda_item vi join lojas.venda v on v.id = vi.venda_id join lojas.sku s on s.id = vi.sku_id
+                         where v.cupom_use = '7001' and v.loja_id = l)
+         || ' criado=' || coalesce((select codigo_barras || '/' || tamanho from lojas.sku where codigo_use = '9990888'), 'NAO')
+         || ' hora=' || (select to_char(vendido_em at time zone 'America/Sao_Paulo', 'HH24:MI') from lojas.venda where cupom_use = '7001' and loja_id = l)
+         || ' vendedora=' || (select vendedora_use from lojas.venda where cupom_use = '7001' and loja_id = l)
+         || ' cancelada=' || (select cancelada from lojas.venda where cupom_use = '7001' and loja_id = l);
+
   -- Permissões
   insert into auth.users (id, aud, role, email) values
     (u_vend, 'authenticated', 'authenticated', 'vendedora@teste.invalid'),

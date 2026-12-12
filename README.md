@@ -38,6 +38,7 @@ supabase/
     0005_envio_pelo_painel.sql     envio pelo painel e situação de cada mensagem (enviada, entregue, lida, falhou)
     0006_modelos_utilidade.sql     avisos de utilidade (mensagens modelo) para depois das 24 horas
     0007_importador_use.sql        importador da API da USE: fotos de saldo, custo da USE, agenda e teto de créditos
+    0008_importador_formato_real.sql  ajustes ao formato real da API (sem código de barras, hora "12.41" etc.)
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -191,19 +192,26 @@ uma vez por dia, de madrugada (pg_cron chama a cada 10 minutos entre 05:00 e 07:
 rodada do dia terminar). Cada rodada faz, em ordem:
 
 1. **Lojas** (`/api/v1/lojas`): cria ou atualiza as lojas pelo código da USE.
-2. **Saldos** de cada loja (`/api/v2/saldos`): uma "foto" do estoque do dia. A foto só passa a valer
+2. **Saldos** de cada loja (`/api/v2/saldos`): uma "foto" do estoque do dia, só das peças com saldo (o
+   cadastro inteiro costuma ter dezenas de milhares de linhas por loja e gastaria crédito à toa). A foto só passa a valer
    quando a última página chega, então o painel nunca mostra uma leitura pela metade. Grava também o
    `custoReal` da USE (só gestores veem), usado na margem enquanto não houver compra lançada.
 3. **Produtos alterados** (`/api/v1/produtos-data-ultima-alteracao`): descrição, marca, coleção.
 4. **Vendas** de cada loja (`/api/v1/vendas`): cupom, itens e cancelamentos. O custo da peça é congelado
-   na hora. **O cliente da venda não é gravado.**
+   na hora: o `custoReal` da foto de saldo ou, se a peça já não tem saldo, o preço de compra que a venda
+   traz. Peça vendida que não está na foto vira SKU a partir da própria venda. **O cliente da venda não
+   é gravado, nem o CPF da vendedora (só o nome).**
 
-A primeira rodada lê o catálogo inteiro e 90 dias de vendas; as seguintes leem só o que mudou desde a
-rodada anterior.
+A API não manda código de barras: a peça é identificada por código do produto + cor
+(`USE-<código>-<cor>`).
+
+A primeira rodada lê os produtos alterados no último ano e 90 dias de vendas; as seguintes leem só o que
+mudou desde a rodada anterior.
 
 **Créditos.** Cada chamada à USE gasta crédito (1 por chamada, 5 nas listas de vendas, mais 1 a cada
 100 KB). A rodada conta tudo e **para** se passar do teto (`teto_creditos_dia`, 400; na primeira rodada
-`teto_primeira_rodada`, 1500). Uma rodada normal das lojas atuais deve ficar em torno de 50 créditos.
+`teto_primeira_rodada`, 1500). Com poucas lojas, a primeira rodada fica na casa das centenas de créditos
+e a diária perto de 100, quase tudo na foto de saldo.
 O portal da USE é a conta oficial; a contagem do importador é uma estimativa.
 
 **Segurança.** A chave fica só nos segredos do Supabase (`USE_API_KEY`). A função só aceita chamadas
@@ -230,11 +238,12 @@ rodando em São Paulo, porque a USE recusa tráfego de fora do Brasil.
 
 Testado em 12/12/2026 de ponta a ponta com o `use-simulador` (2 lojas, 1.500 saldos, 300 produtos,
 30 vendas cada): primeira rodada, rodada do dia seguinte, rodada repetida no mesmo dia, venda cancelada,
-item desconhecido, teto de créditos e chamadas sem código (recusadas). Tudo apagado depois.
+item desconhecido, teto de créditos e chamadas sem código (recusadas). Tudo apagado depois. Na primeira
+rodada com dados reais, a soma dos itens bateu centavo a centavo com o total de cada venda.
 
 ## Próximos passos
 
-1. Colocar a chave da USE, rodar a descoberta e ligar o importador (veja **Importador da USE**).
+1. Acompanhar as primeiras rodadas diárias e o gasto de créditos no portal da USE.
 2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência diária: saldo calculado × saldo do PDV.

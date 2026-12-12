@@ -175,14 +175,15 @@ async function passo(r: Rodada, t: Tarefa, teto: number): Promise<boolean> {
       const cods = (lojas ?? []).map((l) => l.codigo_use as string);
       const { primeira, desde } = r.detalhe;
       r.tarefas.push(...cods.map((loja): Tarefa => ({ tipo: "saldos", loja, pagina: 1, feito: false, linhas: 0, todos: primeira })));
-      r.tarefas.push({ tipo: "produtos", pagina: 1, feito: false, linhas: 0, de: primeira ? "2000-01-01" : desde, ate: r.dia });
+      r.tarefas.push({ tipo: "produtos", pagina: 1, feito: false, linhas: 0, de: primeira ? somaDias(r.dia, -365) : desde, ate: r.dia });
       r.tarefas.push(...cods.map((loja): Tarefa => ({ tipo: "vendas", loja, pagina: 1, feito: false, linhas: 0, de: desde, ate: r.dia })));
       return true;
     }
   } else if (t.tipo === "saldos") {
-    // Primeira vez: todos os produtos (monta o catálogo). Depois: só saldo diferente de zero
-    // (quem não aparece ficou zerado; a foto do dia substitui a anterior).
-    const x = await chamarUse(r, teto, "/api/v2/saldos", { loja: t.loja!, todosProdutos: t.todos ? 3 : 4, ...pag });
+    // Só saldo diferente de zero (quem não aparece ficou zerado; a foto do dia substitui a anterior).
+    // O catálogo inteiro (todosProdutos=3) passa de 50 mil linhas por loja e gastaria crédito à toa:
+    // peça vendida sem saldo hoje é criada a partir da própria venda.
+    const x = await chamarUse(r, teto, "/api/v2/saldos", { loja: t.loja!, todosProdutos: 4, ...pag });
     const ls = lista(x.dados);
     const fim = ls.length < POR_PAGINA;
     const o = await rpc("use_gravar_saldos", { p_loja: t.loja, p_data: r.dia, p_linhas: ls, p_ultima: fim });
