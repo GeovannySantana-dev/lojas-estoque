@@ -47,6 +47,9 @@ export function criarSupabase({ url, chavePublica }) {
       const feito = checar(await sb.from('compra').update(campos).eq('id', id).select('id'));
       if (!feito.length) throw new Error('O banco não aceitou a alteração (sem permissão?).');
     },
+    async conferenciaDia() { return tudo('conferencia_dia', 'loja_id, data, anterior, pecas_com_diferenca, entraram_sem_compra_lida, sairam_sem_venda, skus_negativos, pecas_negativas'); },
+    async conferencia() { return tudo('conferencia_saldo'); },
+    async saldoNegativo() { return tudo('saldo_negativo'); },
     async importacoes() {
       return tudo('importacao', 'id, tipo, origem, periodo_de, periodo_ate, linhas_lidas, linhas_novas, status, criado_em',
         (q) => q.order('criado_em', { ascending: false }).limit(50));

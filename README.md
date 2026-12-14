@@ -39,6 +39,7 @@ supabase/
     0006_modelos_utilidade.sql     avisos de utilidade (mensagens modelo) para depois das 24 horas
     0007_importador_use.sql        importador da API da USE: fotos de saldo, custo da USE, agenda e teto de créditos
     0008_importador_formato_real.sql  ajustes ao formato real da API (sem código de barras, hora "12.41" etc.)
+    0009_conferencia_saldo.sql     conferência diária do saldo (foto anterior − vendas × foto do dia)
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -51,6 +52,7 @@ supabase/
     envio.sql                 mesmo esquema, para o envio pelo painel
     modelos.sql               mesmo esquema, para os avisos de utilidade
     importador.sql            mesmo esquema, para as funções de gravação do importador
+    conferencia.sql           mesmo esquema, para a conferência de saldo e quem pode vê-la
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -87,6 +89,8 @@ Página estática em `painel/` (HTML, CSS e JavaScript, sem build). Abas:
   (parado, acabando, excesso), com tamanhos e cores ao clicar.
 - **Margem por produto**: custo de chegada, markup e margem, com meta ajustável.
 - **Compras**: as entradas vindas do PDV; o gestor completa frete, impostos de entrada e outras despesas.
+- **Conferência de saldo**: o que não bateu entre duas fotos do saldo do PDV, dia a dia, e as peças
+  com saldo negativo (veja abaixo).
 - **Importações**: histórico das leituras de dados do PDV.
 
 Para ver sem banco, abra com `?demo` ou sem `config.js`: o painel usa dados **fictícios**
@@ -241,11 +245,36 @@ Testado em 12/12/2026 de ponta a ponta com o `use-simulador` (2 lojas, 1.500 sal
 item desconhecido, teto de créditos e chamadas sem código (recusadas). Tudo apagado depois. Na primeira
 rodada com dados reais, a soma dos itens bateu centavo a centavo com o total de cada venda.
 
+## Conferência de saldo
+
+Todo dia, depois da rodada do importador, um agendamento do pg_cron (`conferir-saldos`) roda
+`lojas.conferir_saldos()`, que compara as duas últimas fotos completas do saldo de cada loja:
+
+```
+esperado = saldo na foto anterior − peças vendidas entre as duas fotos (vendas não canceladas)
+diferença = saldo na foto do dia − esperado
+```
+
+As fotos são tiradas de madrugada, fora do horário das lojas, então nenhuma venda fica no meio da foto.
+O resultado fica guardado em `conferencia_dia` (resumo por loja e dia) e `conferencia_item` (só as peças
+que não bateram), e o painel só lê as visões `conferencia_saldo` e `saldo_negativo`. Calcular na hora
+em cada abertura do painel levava alguns segundos; guardado, a leitura é imediata.
+
+- **Diferença positiva**: a peça apareceu sem compra lida (transferência entre lojas, troca, devolução,
+  entrada que o importador ainda não lê).
+- **Diferença negativa**: a peça sumiu sem venda (transferência, ajuste de inventário, perda).
+- **Saldo negativo**: o PDV vendeu uma peça que nunca teve entrada lançada. Corrigir no PDV.
+
+Quem vê: gestores (todas as lojas) e o gerente da própria loja. Vendedoras não veem. Só quantidades,
+nada de custo. A função só roda pelo agendamento (`service_role`); usuários logados só leem.
+`select lojas.conferir_saldos(60);` refaz os últimos 60 dias.
+
 ## Próximos passos
 
 1. Acompanhar as primeiras rodadas diárias e o gasto de créditos no portal da USE.
 2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
-4. Conferência diária: saldo calculado × saldo do PDV.
+4. Conferência de saldo: combinar com as gerentes o que fazer com os saldos negativos do PDV e
+   separar o que é transferência entre lojas.
 5. WhatsApp: ligar o número oficial de cada loja e testar as sugestões e o envio de verdade.
 6. Cadastrar e aprovar os 4 avisos de utilidade na Meta e ligá-los pelo botão **Avisos**.

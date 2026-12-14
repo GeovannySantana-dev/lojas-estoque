@@ -84,7 +84,7 @@ function mostrarErroGeral(e) {
 
 function ligarEventos() {
   $$('.abas button').forEach((b) => b.addEventListener('click', () => trocarAba(b.dataset.aba)));
-  ['#f-loja', '#f-periodo', '#f-situacao', '#f-meta'].forEach((s) => $(s).addEventListener('change', desenhar));
+  ['#f-loja', '#f-periodo', '#f-situacao', '#f-meta', '#f-dia'].forEach((s) => $(s).addEventListener('change', desenhar));
   $('#f-busca').addEventListener('input', desenhar);
   $('#f-meta').addEventListener('input', desenhar);
   $('#btn-sair').addEventListener('click', async () => { await fonte.sair(); location.reload(); });
@@ -106,6 +106,7 @@ async function desenhar() {
     if (abaAtual === 'resumo') await desenharResumo(alvo);
     if (abaAtual === 'estoque') await desenharEstoque(alvo);
     if (abaAtual === 'margem') await desenharMargem(alvo);
+    if (abaAtual === 'conferencia') await desenharConferencia(alvo);
     if (abaAtual === 'compras') await desenharCompras(alvo);
     if (abaAtual === 'importacoes') await desenharImportacoes(alvo);
   } catch (e) {
@@ -447,6 +448,78 @@ function ligarFormCustos(form, compra) {
       $('button[type=submit]', form).disabled = false;
     }
   });
+}
+
+// ---------- Conferência de saldo ----------
+// Foto do saldo de ontem − vendas entre as duas fotos = saldo esperado hoje. O banco faz a conta
+// todo dia às 08:30 (depois da rodada do PDV); aqui só lemos o resultado.
+async function desenharConferencia(alvo) {
+  const [dias, itens, negativos] = await Promise.all([
+    ler('confDia', () => fonte.conferenciaDia()),
+    ler('confItens', () => fonte.conferencia()),
+    ler('negativos', () => fonte.saldoNegativo()),
+  ]);
+  const resumo = daLoja(dias);
+  const datas = [...new Set(dias.map((d) => d.data))].sort().reverse();
+  const sel = $('#f-dia');
+  if (sel.options.length !== datas.length) {
+    const antes = sel.value;
+    sel.innerHTML = datas.map((d) => `<option value="${d}">${dataBR(d)}</option>`).join('');
+    if (datas.includes(antes)) sel.value = antes;
+  }
+  const dia = sel.value || datas[0];
+  if (!dia) {
+    alvo.innerHTML = '<div class="painel-caixa"><div class="vazio">Ainda não há duas fotos de saldo seguidas para comparar. A primeira conferência sai no dia seguinte à primeira rodada do PDV.</div></div>';
+    return;
+  }
+
+  const b = $('#f-busca').value.trim().toLowerCase();
+  const casa = (r) => !b || `${r.descricao} ${r.referencia} ${r.cor} ${r.tamanho}`.toLowerCase().includes(b);
+  const doDia = resumo.filter((d) => d.data === dia);
+  const soma = (k) => doDia.reduce((t, d) => t + num(d[k]), 0);
+  const detalhe = daLoja(itens).filter((r) => r.data === dia && casa(r))
+    .sort((x, y) => Math.abs(num(y.diferenca)) - Math.abs(num(x.diferenca)) || String(x.descricao).localeCompare(String(y.descricao)));
+  const neg = daLoja(negativos).filter(casa).sort((x, y) => num(x.quantidade) - num(y.quantidade));
+  const NEG_MAX = 200;
+  const peca = (n) => `${fmtN.format(n)} ${n === 1 ? 'peça' : 'peças'}`;
+  const sinal = (v) => (v > 0 ? `+${fmtN.format(v)}` : fmtN.format(v));
+  const anterior = doDia[0]?.anterior;
+
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Peças que não bateram', fmtN.format(soma('pecas_com_diferenca')), `${dataBR(dia)} contra ${dataBR(anterior)}`)}
+      ${bloco('Entraram sem compra lida', peca(soma('entraram_sem_compra_lida')), 'transferência, troca, devolução ou entrada não importada')}
+      ${bloco('Saíram sem venda', peca(soma('sairam_sem_venda')), 'transferência, ajuste, perda ou venda fora do PDV')}
+      ${bloco('Saldo negativo no PDV', peca(soma('pecas_negativas')), `${fmtN.format(soma('skus_negativos'))} tamanhos/cores vendidos sem entrada lançada`)}
+    </div>
+    <div class="painel-caixa">
+      <h3>Peças que não bateram em ${dataBR(dia)}</h3>
+      <p class="nota">Esperado = saldo da foto anterior − vendas entre as duas fotos (as fotos são tiradas às 05:00). Diferença positiva: a peça apareceu sem compra; negativa: sumiu sem venda.</p>
+      ${detalhe.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Produto</th><th>Tamanho · cor</th><th>Loja</th><th class="n">Foto anterior</th><th class="n">Vendidas</th><th class="n">Esperado</th><th class="n">Foto do dia</th><th class="n">Diferença</th></tr></thead>
+        <tbody>${detalhe.map((r) => `<tr><td>${esc(r.descricao)} <span class="nota">${esc(r.referencia)}</span></td><td>${esc(r.tamanho)} · ${esc(r.cor)}</td>
+          <td>${esc(nomeLoja(r.loja_id))}</td><td class="n">${fmtN.format(num(r.saldo_anterior))}</td><td class="n">${fmtN.format(num(r.vendido))}</td>
+          <td class="n">${fmtN.format(num(r.saldo_esperado))}</td><td class="n">${fmtN.format(num(r.saldo_atual))}</td>
+          <td class="n">${num(r.diferenca) > 0 ? `<span class="tag atencao">▲ ${sinal(num(r.diferenca))}</span>` : `<span class="tag critico">▼ ${sinal(num(r.diferenca))}</span>`}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="vazio">${b ? 'Nenhuma peça com essa busca.' : '✓ Tudo bateu: o saldo mudou só pelas vendas.'}</div>`}
+    </div>
+    <div class="painel-caixa">
+      <h3>Dia a dia</h3>
+      <div class="tabela-wrap"><table>
+        <thead><tr><th>Dia</th><th>Loja</th><th class="n">Peças que não bateram</th><th class="n">Entraram sem compra</th><th class="n">Saíram sem venda</th><th class="n">Peças negativas</th></tr></thead>
+        <tbody>${resumo.slice().sort((x, y) => y.data.localeCompare(x.data) || num(x.loja_id) - num(y.loja_id)).map((d) => `<tr><td>${dataBR(d.data)}</td><td>${esc(nomeLoja(d.loja_id))}</td>
+          <td class="n">${fmtN.format(num(d.pecas_com_diferenca))}</td><td class="n">${fmtN.format(num(d.entraram_sem_compra_lida))}</td>
+          <td class="n">${fmtN.format(num(d.sairam_sem_venda))}</td><td class="n">${fmtN.format(num(d.pecas_negativas))}</td></tr>`).join('')}</tbody></table></div>
+    </div>
+    <div class="painel-caixa">
+      <h3>Saldo negativo na última foto</h3>
+      <p class="nota">Peça vendida que nunca teve entrada lançada no PDV. Enquanto não for corrigido no PDV, o estoque dessas peças fica errado.${neg.length > NEG_MAX ? ` Mostrando as ${NEG_MAX} mais negativas de ${fmtN.format(neg.length)}; use a busca para achar uma peça.` : ''}</p>
+      ${neg.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Produto</th><th>Tamanho · cor</th><th>Loja</th><th class="n">Saldo no PDV</th></tr></thead>
+        <tbody>${neg.slice(0, NEG_MAX).map((r) => `<tr><td>${esc(r.descricao)} <span class="nota">${esc(r.referencia)}</span></td><td>${esc(r.tamanho)} · ${esc(r.cor)}</td>
+          <td>${esc(nomeLoja(r.loja_id))}</td><td class="n">${fmtN.format(num(r.quantidade))}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="vazio">${b ? 'Nenhuma peça com essa busca.' : '✓ Nenhum saldo negativo.'}</div>`}
+    </div>`;
 }
 
 // ---------- Importações ----------

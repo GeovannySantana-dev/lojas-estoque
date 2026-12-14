@@ -1,6 +1,6 @@
 // Dados FICTÍCIOS para ver o painel sem tocar no banco (modo demonstração).
 // Imita as mesmas visões do Supabase: lucro_realizado_dia, margem_sku, giro_sku,
-// compra_resumo, importacao e parametro. Nada aqui é real.
+// compra_resumo, importacao, parametro e a conferência de saldo. Nada aqui é real.
 
 function sorteio(semente) {           // gerador determinístico: a demo é sempre igual
   let a = semente >>> 0;
@@ -15,6 +15,33 @@ function sorteio(semente) {           // gerador determinístico: a demo é semp
 
 const dia = (d) => d.toISOString().slice(0, 10);
 const somaDias = (d, n) => new Date(d.getTime() + n * 86400000);
+
+function conferenciaDemo(lojas, skus, hoje) {
+  const r = sorteio(77);
+  const dias = []; const itens = [];
+  for (let n = 4; n >= 0; n--) {
+    const data = dia(somaDias(hoje, -n)); const anterior = dia(somaDias(hoje, -n - 1));
+    for (const loja of lojas) {
+      const qtd = Math.floor(r() * 5);
+      const meus = [];
+      for (let i = 0; i < qtd; i++) {
+        const s = skus[Math.floor(r() * skus.length)];
+        const saldo_anterior = 1 + Math.floor(r() * 6); const vendido = Math.floor(r() * 2);
+        const diferenca = r() < 0.4 ? 1 + Math.floor(r() * 3) : -1 - Math.floor(r() * 2);
+        const saldo_atual = saldo_anterior - vendido + diferenca;
+        if (meus.some((x) => x.sku_id === s.sku_id)) continue;
+        meus.push({ loja_id: loja.id, data, anterior, sku_id: s.sku_id, referencia: s.referencia_use, descricao: s.descricao,
+          cor: s.cor, tamanho: s.tamanho, saldo_anterior, vendido, saldo_esperado: saldo_anterior - vendido, saldo_atual, diferenca });
+      }
+      itens.push(...meus);
+      dias.push({ loja_id: loja.id, data, anterior, pecas_com_diferenca: meus.length,
+        entraram_sem_compra_lida: meus.filter((x) => x.diferenca > 0).reduce((t, x) => t + x.diferenca, 0),
+        sairam_sem_venda: meus.filter((x) => x.diferenca < 0).reduce((t, x) => t - x.diferenca, 0),
+        skus_negativos: 4 + (loja.id % 2), pecas_negativas: 9 + (loja.id % 2) * 3 });
+    }
+  }
+  return { dias, itens };
+}
 
 export function criarDemo() {
   const r = sorteio(2026);
@@ -49,6 +76,9 @@ export function criarDemo() {
       popularidade: (0.2 + r()) * (descricao === 'Blazer oversized' || descricao === 'Jaqueta jeans' ? 0.05 : 1),
     }));
   });
+
+  let confCache = null;
+  const conferencia = () => (confCache ??= conferenciaDemo(lojas, skus, hoje));
 
   // Compras: uma por fornecedor e loja a cada ~30 dias; as mais recentes sem frete conferido.
   const compras = [];
@@ -188,6 +218,15 @@ export function criarDemo() {
 
     async salvarCustos(id, campos) {
       Object.assign(compras.find((c) => c.id === id), campos);
+    },
+
+    // Conferência de saldo: 5 dias por loja, poucas peças fora do esperado.
+    async conferenciaDia() { return conferencia().dias; },
+    async conferencia() { return conferencia().itens; },
+    async saldoNegativo() {
+      const m = await this.margemSku();
+      return m.slice(0, 9).map((s, i) => ({ loja_id: lojas[i % 2].id, data: dia(hoje), sku_id: s.sku_id, referencia: s.referencia_use,
+        descricao: s.descricao, cor: s.cor, tamanho: s.tamanho, quantidade: -1 - (i % 4) }));
     },
 
     async importacoes() { return []; },
