@@ -41,6 +41,7 @@
     <nav class="abas" role="tablist">
       <button role="tab" data-aba="resumo" aria-selected="true">Resumo</button>
       <button role="tab" data-aba="estoque">Estoque e giro</button>
+      <button role="tab" data-aba="lucro">Lucro por produto</button>
       <button role="tab" data-aba="margem">Margem por produto</button>
       <button role="tab" data-aba="conferencia">Conferência de saldo</button>
       <button role="tab" data-aba="compras">Compras <span id="pend" class="contador" hidden></span></button>
@@ -51,7 +52,7 @@
       <label>Loja
         <select id="f-loja"><option value="">Todas</option></select>
       </label>
-      <label data-so="resumo">Período
+      <label data-so="resumo lucro">Período
         <select id="f-periodo">
           <option value="7">Últimos 7 dias</option>
           <option value="30" selected>Últimos 30 dias</option>
@@ -61,7 +62,7 @@
       <label data-so="conferencia">Dia
         <select id="f-dia"></select>
       </label>
-      <label data-so="estoque margem conferencia">Buscar
+      <label data-so="estoque lucro margem conferencia">Buscar
         <input id="f-busca" type="search" placeholder="Produto, marca ou referência">
       </label>
       <label data-so="estoque">Situação
@@ -79,6 +80,7 @@
 
     <section id="aba-resumo" class="aba"></section>
     <section id="aba-estoque" class="aba" hidden></section>
+    <section id="aba-lucro" class="aba" hidden></section>
     <section id="aba-margem" class="aba" hidden></section>
     <section id="aba-conferencia" class="aba" hidden></section>
     <section id="aba-compras" class="aba" hidden></section>

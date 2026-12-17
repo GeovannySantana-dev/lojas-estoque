@@ -141,7 +141,12 @@ export function criarDemo() {
     v.custo = a ? a.v / a.q : null;       // sem compra registrada = item sem custo
   });
 
-  const parametros = { imposto_venda_pct: 6, taxa_cartao_pct: 3, comissao_pct: 0 };
+  const parametros = { imposto_venda_pct: 6, taxa_cartao_pct: 3, comissao_pct: 0, giro_alto_mes: 1, lucro_bom_pct: 15 };
+  // Despesas fictícias de cada loja (as reais vêm da tabela loja_despesa).
+  const despesas = [
+    { loja_id: 1, fixas_mes: 9000, fixas_pct: 0.30, variaveis_pct: 0.10, entrada_pct: 0.05, referencia: 'Valores fictícios' },
+    { loja_id: 2, fixas_mes: 12000, fixas_pct: 0.33, variaveis_pct: 0.11, entrada_pct: 0.05, referencia: 'Valores fictícios' },
+  ];
 
   return {
     modo: 'demo',
@@ -159,6 +164,23 @@ export function criarDemo() {
         a.receita += v.receita;
         if (v.custo == null) { a.itens_sem_custo++; a.lucro_bruto += v.receita; }
         else { a.custo += v.custo; a.lucro_bruto += v.receita - v.custo; }
+        m.set(k, a);
+      }
+      return [...m.values()];
+    },
+
+    async despesas() { return despesas; },
+
+    async lucroProduto(desde) {
+      const m = new Map();
+      for (const v of vendas) {
+        if (v.dia < desde) continue;
+        const s = skus[v.sku_id - 1];
+        const k = `${v.dia}|${v.loja_id}|${s.produto_id}`;
+        const a = m.get(k) || { dia: v.dia, loja_id: v.loja_id, produto_id: s.produto_id, referencia_use: s.referencia_use,
+          descricao: s.descricao, pecas: 0, receita: 0, custo: 0, itens_sem_custo: 0 };
+        a.pecas += v.quantidade; a.receita += v.receita;
+        if (v.custo == null) a.itens_sem_custo++; else a.custo += v.custo;
         m.set(k, a);
       }
       return [...m.values()];

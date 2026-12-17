@@ -40,6 +40,8 @@ export function criarSupabase({ url, chavePublica }) {
       return Object.fromEntries(linhas.map((p) => [p.chave, Number(p.valor)]));
     },
     async lucroDia(desde) { return tudo('lucro_realizado_dia', '*', (q) => q.gte('dia', desde)); },
+    async despesas() { return tudo('loja_despesa'); },
+    async lucroProduto(desde) { return tudo('lucro_produto_dia', '*', (q) => q.gte('dia', desde)); },
     async margemSku() { return tudo('margem_sku'); },
     async giro() { return tudo('giro_sku'); },
     async compras() { return tudo('compra_resumo', '*', (q) => q.order('data_entrada', { ascending: false })); },

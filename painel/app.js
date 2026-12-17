@@ -21,6 +21,7 @@ let fonte;                 // camada de dados (demo ou Supabase)
 const cache = {};          // resultados já lidos nesta sessão
 let lojas = [];
 let parametros = {};
+let despesas = [];         // despesas de cada loja (só gestor)
 let abaAtual = 'resumo';
 const abertos = new Set(); // grupos expandidos na aba Estoque
 let compraEditando = null;
@@ -54,7 +55,7 @@ async function iniciar() {
   try { papel = await fonte.papel(); } catch (e) { return mostrarErroGeral(e); }
   if (papel !== 'gestor') { $('#tela-negada').hidden = false; return; }
 
-  [lojas, parametros] = await Promise.all([fonte.lojas(), fonte.parametros()]);
+  [lojas, parametros, despesas] = await Promise.all([fonte.lojas(), fonte.parametros(), fonte.despesas()]);
   $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   $('#painel').hidden = false;
   ligarEventos();
@@ -105,6 +106,7 @@ async function desenhar() {
   try {
     if (abaAtual === 'resumo') await desenharResumo(alvo);
     if (abaAtual === 'estoque') await desenharEstoque(alvo);
+    if (abaAtual === 'lucro') await desenharLucro(alvo);
     if (abaAtual === 'margem') await desenharMargem(alvo);
     if (abaAtual === 'conferencia') await desenharConferencia(alvo);
     if (abaAtual === 'compras') await desenharCompras(alvo);
@@ -116,6 +118,15 @@ async function desenhar() {
 
 const lojaFiltro = () => (($('#f-loja').value) ? Number($('#f-loja').value) : null);
 const daLoja = (linhas) => { const l = lojaFiltro(); return l ? linhas.filter((x) => Number(x.loja_id) === l) : linhas; };
+const despesaDe = (id) => despesas.find((d) => Number(d.loja_id) === Number(id));
+// Despesas fixas de um período: cada dia leva fixas do mês ÷ dias daquele mês.
+function fixasPeriodo(d, dias) {
+  let t = 0;
+  for (let i = 0; i < dias; i++) { const x = diasAtras(i); t += num(d.fixas_mes) / new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); }
+  return t;
+}
+// Lucro real de um conjunto de vendas de uma loja, antes das despesas fixas.
+const contribuicao = (d, receita, custo) => receita * (1 - num(d.variaveis_pct)) - custo * (1 + num(d.entrada_pct));
 const nomeLoja = (id) => lojas.find((l) => Number(l.id) === Number(id))?.nome ?? `Loja ${id}`;
 
 // ---------- Resumo ----------
@@ -132,8 +143,6 @@ async function desenharResumo(alvo) {
   const custo = soma('custo');
   const bruto = soma('lucro_bruto');
   const semCusto = soma('itens_sem_custo');
-  const despesasPct = ((parametros.imposto_venda_pct ?? 0) + (parametros.taxa_cartao_pct ?? 0) + (parametros.comissao_pct ?? 0)) / 100;
-  const estimado = bruto - receita * despesasPct;
 
   const estoque = daLoja(giro);
   const pecas = estoque.reduce((t, r) => t + num(r.saldo), 0);
@@ -150,15 +159,20 @@ async function desenharResumo(alvo) {
     const ls = linhas.filter((r) => Number(r.loja_id) === Number(l.id));
     const rec = ls.reduce((t, r) => t + num(r.receita), 0);
     const lb = ls.reduce((t, r) => t + num(r.lucro_bruto), 0);
-    return { nome: l.nome, receita: rec, lucro: lb, margem: rec ? lb / rec : null };
+    const cus = ls.reduce((t, r) => t + num(r.custo ?? 0), 0);
+    const d = despesaDe(l.id);
+    const real = d ? contribuicao(d, rec, cus) - fixasPeriodo(d, dias) : null;
+    return { nome: l.nome, receita: rec, lucro: lb, margem: rec ? lb / rec : null, despesas: real == null ? null : lb - real, real };
   });
+  const faltaDespesa = porLoja.some((l) => l.real == null);
+  const real = faltaDespesa ? null : porLoja.reduce((t, l) => t + l.real, 0);
 
   alvo.innerHTML = `
     <div class="blocos">
       ${bloco('Receita', reais0(receita), `${dias} dias`)}
       ${bloco('Lucro bruto', reais0(bruto), `receita − custo de chegada`)}
       ${bloco('Margem bruta', pct(receita ? bruto / receita : null), '')}
-      ${bloco('Resultado estimado', reais0(estimado), `após imposto ${parametros.imposto_venda_pct ?? 0}%, cartão ${parametros.taxa_cartao_pct ?? 0}% e comissão ${parametros.comissao_pct ?? 0}%`)}
+      ${bloco('Lucro real', reais0(real), faltaDespesa ? 'falta cadastrar as despesas de alguma loja' : `${pct(receita ? real / receita : null)} da receita, depois de impostos, cartão, ICMS/frete e despesas fixas`)}
     </div>
     ${semCusto ? `<p class="erro">${fmtN.format(semCusto)} ${semCusto === 1 ? 'item vendido está' : 'itens vendidos estão'} sem custo de chegada (peça sem compra registrada). O lucro desses itens aparece igual à receita: confira as compras.</p>` : ''}
     <div class="painel-caixa">
@@ -172,9 +186,12 @@ async function desenharResumo(alvo) {
     <div class="painel-caixa">
       <h3>Por loja</h3>
       <div class="tabela-wrap"><table>
-        <thead><tr><th>Loja</th><th class="n">Receita</th><th class="n">Lucro bruto</th><th class="n">Margem</th></tr></thead>
-        <tbody>${porLoja.map((l) => `<tr><td>${esc(l.nome)}</td><td class="n">${reais0(l.receita)}</td><td class="n">${reais0(l.lucro)}</td><td class="n">${pct(l.margem)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th>Loja</th><th class="n">Receita</th><th class="n">Lucro bruto</th><th class="n">Margem</th><th class="n">Despesas</th><th class="n">Lucro real</th><th class="n">% real</th></tr></thead>
+        <tbody>${porLoja.map((l) => `<tr><td>${esc(l.nome)}</td><td class="n">${reais0(l.receita)}</td><td class="n">${reais0(l.lucro)}</td><td class="n">${pct(l.margem)}</td>
+          <td class="n">${reais0(l.despesas)}</td><td class="n">${l.real != null && l.real < 0 ? `<span class="baixa">${reais0(l.real)}</span>` : reais0(l.real)}</td>
+          <td class="n">${pct(l.receita && l.real != null ? l.real / l.receita : null)}</td></tr>`).join('')}</tbody>
       </table></div>
+      <p class="nota">Despesas = impostos e cartão sobre a venda, ICMS e frete sobre o custo, e a parte das despesas fixas (aluguel, salários…) dos dias do período. Origem dos valores: ${esc(despesas[0]?.referencia ?? 'não cadastrada')}.</p>
     </div>
     <div class="blocos">
       ${bloco('Peças em estoque', fmtN.format(pecas), estoque[0] ? `saldo do PDV em ${dataBR(estoque[0].saldo_em)}` : 'sem saldo importado')}
@@ -328,6 +345,86 @@ async function desenharEstoque(alvo) {
     tr.addEventListener('click', alternar);
     tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternar(); } });
   });
+}
+
+// ---------- Lucro por produto ----------
+const SIGNIFICADO = {
+  estrela: 'Vende bem e rende bem: não deixe faltar.',
+  volume: 'Rende pouco, mas vende muito: paga as contas pelo volume.',
+  nicho: 'Vende pouco, mas cada venda rende: quantidade controlada.',
+  rever: 'Vende pouco e rende pouco: rever preço, compra ou fornecedor.',
+  prejuizo: 'No preço praticado, não paga a parte dela das despesas.',
+  sem: 'Sem custo registrado: não dá para calcular.',
+};
+function diagnostico(lucro, giroMes) {
+  if (lucro == null) return { chave: 'sem', nome: 'Sem custo', html: '<span class="tag atencao">sem custo</span>' };
+  const bom = (parametros.lucro_bom_pct ?? 15) / 100;
+  const alto = parametros.giro_alto_mes ?? 1;
+  if (lucro < 0) return { chave: 'prejuizo', nome: 'Prejuízo', html: '<span class="tag critico">✕ Prejuízo</span>' };
+  if (giroMes >= alto) {
+    return lucro >= bom ? { chave: 'estrela', nome: 'Estrela', html: '<span class="tag bom">★ Estrela</span>' }
+      : { chave: 'volume', nome: 'Volume', html: '<span class="tag">↻ Volume</span>' };
+  }
+  return lucro >= bom ? { chave: 'nicho', nome: 'Nicho', html: '<span class="tag bom">◆ Nicho</span>' }
+    : { chave: 'rever', nome: 'Rever', html: '<span class="tag atencao">▲ Rever</span>' };
+}
+
+async function desenharLucro(alvo) {
+  const dias = Number($('#f-periodo').value);
+  const desde = isoDia(diasAtras(dias - 1));
+  const todas = await ler('lucroProduto90', () => fonte.lucroProduto(isoDia(diasAtras(89))));
+  const linhas = filtraBusca(daLoja(todas).filter((r) => r.dia >= desde));
+  const grupos = new Map();
+  const lojasSemDespesa = new Set();
+  for (const r of linhas) {
+    const d = despesaDe(r.loja_id);
+    if (!d) { lojasSemDespesa.add(nomeLoja(r.loja_id)); continue; }
+    const g = grupos.get(r.produto_id) || { descricao: r.descricao, referencia_use: r.referencia_use, pecas: 0, receita: 0, custo: 0, real: 0, semCusto: 0 };
+    const rec = num(r.receita); const cus = num(r.custo ?? 0);
+    g.pecas += num(r.pecas); g.receita += rec; g.custo += cus; g.semCusto += num(r.itens_sem_custo);
+    g.real += contribuicao(d, rec, cus) - rec * num(d.fixas_pct);
+    grupos.set(r.produto_id, g);
+  }
+  const meses = dias / 30.44;
+  const lista = [...grupos.values()].filter((g) => g.receita > 0 && g.pecas > 0).map((g) => {
+    const lucro = g.semCusto ? null : g.real / g.receita;
+    return { ...g, preco: g.receita / g.pecas, custoPeca: g.custo / g.pecas, lucro, giro: g.pecas / meses, diag: diagnostico(lucro, g.pecas / meses) };
+  }).sort((a, b) => a.real - b.real);
+
+  const receita = lista.reduce((t, g) => t + g.receita, 0);
+  const real = lista.reduce((t, g) => t + g.real, 0);
+  const porDiag = ['estrela', 'volume', 'nicho', 'rever', 'prejuizo', 'sem'].map((k) => {
+    const gs = lista.filter((g) => g.diag.chave === k);
+    return { k, nome: gs[0]?.diag.html ?? diagnostico(k === 'sem' ? null : -1, 0).html, modelos: gs.length, receita: gs.reduce((t, g) => t + g.receita, 0) };
+  }).filter((d) => d.modelos);
+  const prejuizo = porDiag.find((d) => d.k === 'prejuizo');
+
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Receita', reais0(receita), `${dias} dias, ${fmtN.format(lista.length)} modelos`)}
+      ${bloco('Lucro real', reais0(real), `${pct(receita ? real / receita : null)} da receita`)}
+      ${bloco('Vendido em prejuízo', reais0(prejuizo?.receita ?? 0), `${pct(receita ? (prejuizo?.receita ?? 0) / receita : null)} da receita, ${fmtN.format(prejuizo?.modelos ?? 0)} modelos`)}
+    </div>
+    ${lojasSemDespesa.size ? `<p class="erro">Sem despesas cadastradas, fora da conta: ${esc([...lojasSemDespesa].join(', '))}.</p>` : ''}
+    <div class="painel-caixa">
+      <h3>Diagnóstico</h3>
+      <div class="tabela-wrap"><table>
+        <thead><tr><th>Diagnóstico</th><th class="n">Modelos</th><th class="n">Receita</th><th class="n">% da receita</th><th>O que fazer</th></tr></thead>
+        <tbody>${porDiag.map((d) => `<tr><td>${d.nome}</td><td class="n">${fmtN.format(d.modelos)}</td><td class="n">${reais0(d.receita)}</td>
+          <td class="n">${pct(receita ? d.receita / receita : null)}</td><td>${esc(SIGNIFICADO[d.k])}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>
+    <div class="painel-caixa">
+      <p class="nota">Lucro real = venda − impostos e cartão − custo da peça com ICMS e frete − a parte das despesas fixas da loja (% do faturamento). Custo = o da peça no dia da venda. Giro alto a partir de ${fmtN.format(parametros.giro_alto_mes ?? 1)} peça por mês; lucro bom a partir de ${fmtN.format(parametros.lucro_bom_pct ?? 15)}%. Os que mais perdem primeiro. Aqui as despesas fixas entram como % do faturamento previsto do ano (como na planilha); no Resumo entram em reais por dia, por isso o total pode ser diferente.</p>
+      ${lista.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Produto</th><th class="n">Peças</th><th class="n">Preço médio</th><th class="n">Custo/peça</th><th class="n">Lucro real</th><th class="n">% real</th><th class="n">Peças/mês</th><th>Diagnóstico</th></tr></thead>
+        <tbody>${lista.map((g) => `<tr>
+          <td>${esc(g.descricao)} <span class="nota">${esc(g.referencia_use)}</span></td>
+          <td class="n">${fmtN.format(g.pecas)}</td><td class="n">${reais(g.preco)}</td><td class="n">${g.semCusto ? '—' : reais(g.custoPeca)}</td>
+          <td class="n">${g.real < 0 ? `<span class="baixa">${reais(g.real)}</span>` : reais(g.real)}</td>
+          <td class="n">${pct(g.lucro)}</td><td class="n">${g.giro.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}</td><td>${g.diag.html}</td>
+        </tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma venda no período.</div>'}
+    </div>`;
 }
 
 // ---------- Margem por produto ----------
