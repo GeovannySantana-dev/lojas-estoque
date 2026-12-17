@@ -372,7 +372,9 @@ function diagnostico(lucro, giroMes) {
 async function desenharLucro(alvo) {
   const dias = Number($('#f-periodo').value);
   const desde = isoDia(diasAtras(dias - 1));
-  const todas = await ler('lucroProduto90', () => fonte.lucroProduto(isoDia(diasAtras(89))));
+  const chave = `lucroProduto${dias}`;
+  if (!(chave in cache)) alvo.innerHTML = '<div class="painel-caixa"><div class="vazio">Calculando o lucro de cada modelo…</div></div>';
+  const todas = await ler(chave, () => fonte.lucroProduto(desde));
   const linhas = filtraBusca(daLoja(todas).filter((r) => r.dia >= desde));
   const grupos = new Map();
   const lojasSemDespesa = new Set();

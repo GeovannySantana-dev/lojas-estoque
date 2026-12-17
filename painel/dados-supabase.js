@@ -41,9 +41,12 @@ export function criarSupabase({ url, chavePublica }) {
     },
     async lucroDia(desde) { return tudo('lucro_realizado_dia', '*', (q) => q.gte('dia', desde)); },
     async despesas() { return tudo('loja_despesa'); },
-    async lucroProduto(desde) { return tudo('lucro_produto_dia', '*', (q) => q.gte('dia', desde)); },
-    async margemSku() { return tudo('margem_sku'); },
-    async giro() { return tudo('giro_sku'); },
+    // Ordem fixa: sem ela, a paginação de uma visão agrupada pode repetir ou pular linhas.
+    async lucroProduto(desde) {
+      return tudo('lucro_produto_dia', '*', (q) => q.gte('dia', desde).order('dia').order('loja_id').order('produto_id'));
+    },
+    async margemSku() { return tudo('margem_sku', '*', (q) => q.order('sku_id')); },
+    async giro() { return tudo('giro_sku', '*', (q) => q.order('loja_id').order('sku_id')); },
     async compras() { return tudo('compra_resumo', '*', (q) => q.order('data_entrada', { ascending: false })); },
     async salvarCustos(id, campos) {
       const feito = checar(await sb.from('compra').update(campos).eq('id', id).select('id'));
