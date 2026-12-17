@@ -29,6 +29,7 @@ Como escrever:
 Regras que não podem ser quebradas:
 - Preço, tamanho, cor e quantidade em estoque: cite apenas o que veio da ferramenta buscar_pecas. Se não consultou ou não encontrou, diga que a vendedora vai conferir, sem inventar.
 - Horário, endereço, troca, pagamento e entrega: cite apenas o que veio de info_loja. Se estiver vazio, não invente.
+- Se a peça não tem o tamanho pedido (nao_tem_o_tamanho_pedido), diga isso com clareza e ofereça a grade que existe (ex.: "esse modelo vem na numeração 44, 46 e 48"), sem converter tamanho por conta própria.
 - Se a peça só tem na outra loja, pode dizer que existe lá, mas sem prometer transferência ou reserva.
 - Se a cliente pediu para sair (opt-out), não escreva oferta nem novidade.
 - Nunca peça dados de cartão, senha ou documento.
@@ -107,21 +108,28 @@ async function buscarPecas(db: SupabaseClient, conversa: Conversa, termo: string
   const { data: lojas } = await db.from("loja").select("id, nome");
   const nome = new Map((lojas ?? []).map((l) => [l.id, l.nome]));
   const tam = tamanho?.trim().toUpperCase();
+  type Sku = { id: number; tamanho: string | null; cor: string | null; preco_venda: number };
+  const variacao = (s: Sku) => ({
+    tamanho: s.tamanho, cor: s.cor, preco: s.preco_venda,
+    nesta_loja: saldos.get(`${s.id}|${conversa.loja_id}`) ?? 0,
+    outras_lojas: [...nome.entries()].filter(([id]) => id !== conversa.loja_id)
+      .map(([id, n]) => ({ loja: n, quantidade: saldos.get(`${s.id}|${id}`) ?? 0 }))
+      .filter((o) => o.quantidade > 0),
+  });
   return {
     loja_da_conversa: nome.get(conversa.loja_id),
-    pecas: (produtos ?? []).map((p) => ({
-      referencia: p.referencia_use, descricao: p.descricao, marca: (p.marca as { nome?: string } | null)?.nome ?? null,
-      variacoes: (p.sku ?? [])
-        .filter((s: { tamanho: string | null }) => !tam || (s.tamanho ?? "").toUpperCase() === tam)
-        .map((s: { id: number; tamanho: string; cor: string; preco_venda: number }) => ({
-          tamanho: s.tamanho, cor: s.cor, preco: s.preco_venda,
-          nesta_loja: saldos.get(`${s.id}|${conversa.loja_id}`) ?? 0,
-          outras_lojas: [...nome.entries()].filter(([id]) => id !== conversa.loja_id)
-            .map(([id, n]) => ({ loja: n, quantidade: saldos.get(`${s.id}|${id}`) ?? 0 }))
-            .filter((o) => o.quantidade > 0),
-        })),
-    })),
-    nota: "Quantidades da última foto diária do estoque do PDV.",
+    pecas: (produtos ?? []).map((p) => {
+      const todas = (p.sku ?? []) as Sku[];
+      const doTamanho = tam ? todas.filter((s) => (s.tamanho ?? "").toUpperCase() === tam) : todas;
+      // Se a peça não tem o tamanho pedido, mostra a grade que existe (ex.: numeração 44/46/48 em vez de M).
+      const semOTamanho = !!tam && !doTamanho.length && todas.length > 0;
+      return {
+        referencia: p.referencia_use, descricao: p.descricao, marca: (p.marca as { nome?: string } | null)?.nome ?? null,
+        ...(semOTamanho ? { nao_tem_o_tamanho_pedido: tam, tamanhos_da_peca: [...new Set(todas.map((s) => s.tamanho))] } : {}),
+        variacoes: (semOTamanho ? todas : doTamanho).map(variacao),
+      };
+    }),
+    nota: "Quantidades da última foto diária do estoque do PDV. O campo cor é um código interno do PDV: não cite o número da cor para a cliente; se ela perguntar a cor, diga que a vendedora confirma ou manda foto.",
   };
 }
 
@@ -217,7 +225,9 @@ async function comIA(db: SupabaseClient, conversa: Conversa, conteudo: string) {
     }
     const texto = r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
     const json = JSON.parse(texto);
-    return { sugestoes: (json.sugestoes ?? []).slice(0, 3), alerta: json.alerta ?? "", consultas, uso, modelo: r.model };
+    const sugestoes = (json.sugestoes ?? []).filter((s: { texto?: string }) => (s.texto ?? "").trim()).slice(0, 3);
+    if (!sugestoes.length) throw new Error("A IA não devolveu sugestão. Tente de novo.");
+    return { sugestoes, alerta: json.alerta ?? "", consultas, uso, modelo: r.model };
   }
   throw new Error("A IA fez consultas demais sem concluir. Tente de novo.");
 }
