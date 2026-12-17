@@ -1,6 +1,6 @@
 // Painel dos gestores. Sem build: abre direto no navegador.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarDemo } from './dados-demo.js';
+import { criarDemo } from './dados-demo.js?v=20261217';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -39,7 +39,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarSupabase } = await import('./dados-supabase.js');
+    const { criarSupabase } = await import('./dados-supabase.js?v=20261217');
     fonte = criarSupabase(config);
   } else {
     fonte = criarDemo();
