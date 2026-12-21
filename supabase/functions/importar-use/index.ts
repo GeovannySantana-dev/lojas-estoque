@@ -6,6 +6,8 @@
 //   → notas de entrada de cada loja (se as entradas falharem, o resto da rodada não é afetado).
 //   Cada chamada da função trabalha ~110 s e salva o ponto onde parou; a próxima continua.
 // - Cada chamada à USE gasta créditos: tudo é contado e a rodada para no teto diário.
+// - Modo "releitura": uma vez só, relê 12 meses de vendas para gravar as clientes (RFM). Venda que já
+//   existe só ganha a cliente (itens e custo congelado não mudam). Teto próprio (teto_releitura).
 // - Modo "descoberta": 1 registro de cada rota, guarda só os NOMES dos campos (sem valores),
 //   para conferir o formato antes de ligar a rodada.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -22,7 +24,7 @@ const CUSTO_ROTA: Record<string, number> = { "/api/v1/vendas": 5 };   // demais:
 type Tarefa = {
   tipo: "lojas" | "saldos" | "produtos" | "vendas" | "entradas";
   loja?: string; pagina: number; feito: boolean; linhas: number;
-  de?: string; ate?: string; todos?: boolean; obs?: unknown;
+  de?: string; ate?: string; todos?: boolean; obs?: unknown; so_cliente?: boolean;
 };
 // deno-lint-ignore no-explicit-any
 type Rodada = { id: number; dia: string; status: string; chamadas: number; creditos: number; tarefas: Tarefa[]; detalhe: any };
@@ -253,11 +255,13 @@ async function passo(r: Rodada, t: Tarefa, teto: number, cfg: Record<string, str
     const x = await chamarUse(r, teto, "/api/v1/vendas", {
       dataVendaInicio: t.de!, dataVendaFim: t.ate!, loja: t.loja!, campoOrdem: "DATA", ordem: "ASC", ...pag });
     const ls = lista(x.dados);
-    const o = await rpc("use_gravar_vendas", { p_loja: t.loja, p_linhas: ls, p_importacao: r.id }) as Record<string, number>;
+    const o = await rpc("use_gravar_vendas", { p_loja: t.loja, p_linhas: ls, p_importacao: r.id,
+                                               p_so_cliente: t.so_cliente ?? false }) as Record<string, number>;
     t.linhas += ls.length;
     // deno-lint-ignore no-explicit-any
     const ant = (t.obs ?? {}) as any;
     t.obs = { vendas: (ant.vendas ?? 0) + o.vendas, itens: (ant.itens ?? 0) + o.itens,
+              so_cliente: (ant.so_cliente ?? 0) + (o.so_cliente ?? 0),
               itens_sem_sku: (ant.itens_sem_sku ?? 0) + o.itens_sem_sku, faltando: o.faltando };
     if (ls.length < POR_PAGINA) return true;
   } else if (t.tipo === "entradas") {
@@ -278,18 +282,50 @@ async function passo(r: Rodada, t: Tarefa, teto: number, cfg: Record<string, str
 }
 
 async function rodada(cfg: Record<string, string>) {
-  const t0 = Date.now();
   const r = await rodadaDoDia(cfg);
   if (r.status !== "processando") return { modo: "rodada", dia: r.dia, status: r.status, nada_a_fazer: true };
-  const { data: travou } = await db.rpc("use_travar", { p_id: r.id, p_segundos: 180 });
-  if (!travou) return { modo: "rodada", dia: r.dia, ocupada: true };
-
   const teto = Number(r.detalhe.primeira ? cfg.teto_primeira_rodada ?? 1500 : cfg.teto_creditos_dia ?? 400);
+  return await executar(r, teto, cfg, "rodada");
+}
+
+// ---------- Releitura do histórico (clientes para o RFM), uma vez só ----------
+async function releitura(cfg: Record<string, string>) {
+  const campos = "id, dia, status, chamadas, creditos, tarefas, detalhe";
+  let { data: r } = await db.from("importacao").select(campos).eq("tipo", "releitura")
+    .order("id", { ascending: false }).limit(1).maybeSingle();
+  if (!r) {
+    const dia = hojeSP();
+    const meses = Number(cfg.releitura_meses ?? 12);
+    const { data: lojas } = await db.from("loja").select("codigo_use").eq("ativa", true).order("codigo_use");
+    const tarefas: Tarefa[] = [];
+    for (const l of lojas ?? []) {
+      for (let i = meses; i >= 1; i--) {   // do mais antigo para o mais novo, ~1 mês por tarefa
+        const de = somaDias(dia, -Math.round(i * 30.5));
+        const ate = i === 1 ? dia : somaDias(dia, -Math.round((i - 1) * 30.5) - 1);
+        tarefas.push({ tipo: "vendas", loja: l.codigo_use as string, pagina: 1, feito: false, linhas: 0, de, ate, so_cliente: true });
+      }
+    }
+    const ins = await db.from("importacao").insert({
+      tipo: "releitura", origem: "api_use", dia, periodo_de: tarefas[0]?.de, periodo_ate: dia,
+      detalhe: { meses }, tarefas,
+    }).select(campos).single();
+    if (ins.error) throw ins.error;
+    r = ins.data;
+  }
+  const rr = r as Rodada;
+  if (rr.status !== "processando") return { modo: "releitura", status: rr.status, nada_a_fazer: true };
+  return await executar(rr, Number(cfg.teto_releitura ?? 1200), cfg, "releitura");
+}
+
+async function executar(r: Rodada, teto: number, cfg: Record<string, string>, modo: string) {
+  const t0 = Date.now();
+  const { data: travou } = await db.rpc("use_travar", { p_id: r.id, p_segundos: 180 });
+  if (!travou) return { modo, dia: r.dia, ocupada: true };
   let aviso: string | null = null;
   try {
     for (const t of r.tarefas) {
       while (!t.feito) {
-        if (Date.now() - t0 > ORCAMENTO_MS) { await salvar(r); return { modo: "rodada", dia: r.dia, continua: true, creditos: r.creditos }; }
+        if (Date.now() - t0 > ORCAMENTO_MS) { await salvar(r); return { modo, dia: r.dia, continua: true, creditos: r.creditos }; }
         try {
           t.feito = await passo(r, t, teto, cfg);
         } catch (e) {
@@ -304,7 +340,8 @@ async function rodada(cfg: Record<string, string>) {
       }
     }
     await salvar(r, { status: "ok", terminado_em: new Date().toISOString() });
-    return { modo: "rodada", dia: r.dia, status: "ok", chamadas: r.chamadas, creditos: r.creditos };
+    if (modo === "releitura") await rpc("calcular_rfm", {});
+    return { modo, dia: r.dia, status: "ok", chamadas: r.chamadas, creditos: r.creditos };
   } catch (e) {
     aviso = (e as Error).message;
     const fatal = e instanceof Parada ? e.fatal : true;
@@ -313,7 +350,7 @@ async function rodada(cfg: Record<string, string>) {
     // 429 e falha passageira da USE: continua na próxima chamada.
     const passageiro = e instanceof Parada && !fatal && !aviso.startsWith("teto");
     await salvar(r, passageiro ? {} : { status: "erro", terminado_em: new Date().toISOString() });
-    return { modo: "rodada", dia: r.dia, aviso, continua: passageiro, creditos: r.creditos };
+    return { modo, dia: r.dia, aviso, continua: passageiro, creditos: r.creditos };
   } finally {
     await db.rpc("use_destravar", { p_id: r.id });
   }
@@ -333,7 +370,8 @@ Deno.serve(async (req) => {
   try {
     if (corpo.modo === "descoberta") return json(await descoberta(Number(cfg.teto_creditos_dia ?? 400)));
     if (corpo.modo === "descoberta-entradas") return json(await descobertaEntradas(20));
-    if (cfg.ligado !== "true") return json({ modo: "rodada", parado: "importador desligado (importador_config.ligado)" });
+    if (cfg.ligado !== "true") return json({ modo: corpo.modo ?? "rodada", parado: "importador desligado (importador_config.ligado)" });
+    if (corpo.modo === "releitura") return json(await releitura(cfg));
     return json(await rodada(cfg));
   } catch (e) {
     console.error("importar-use", e);

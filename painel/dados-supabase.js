@@ -55,6 +55,19 @@ export function criarSupabase({ url, chavePublica }) {
     async conferenciaDia() { return tudo('conferencia_dia', 'loja_id, data, anterior, pecas_com_diferenca, entraram_sem_compra_lida, sairam_sem_venda, skus_negativos, pecas_negativas'); },
     async conferencia() { return tudo('conferencia_saldo'); },
     async saldoNegativo() { return tudo('saldo_negativo'); },
+    // Clientes: as visões já filtram pela loja de quem está logado e escondem CPF e valores de quem não é gestor.
+    async clientes() { return tudo('cliente_painel', '*', (q) => q.order('cliente_id')); },
+    async itensCliente(ids) {
+      const linhas = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const parte = ids.slice(i, i + 100);
+        linhas.push(...await tudo('cliente_compra_item', 'cliente_id, dia, descricao, cor, tamanho, quantidade',
+          (q) => q.in('cliente_id', parte).order('cliente_id').order('dia', { ascending: false })));
+      }
+      return linhas;
+    },
+    async registrarContato(id, tipo) { checar(await sb.rpc('registrar_contato', { p_cliente: id, p_tipo: tipo })); },
+    async naoContatar(id, valor) { checar(await sb.rpc('marcar_nao_contatar', { p_cliente: id, p_valor: valor })); },
     async importacoes() {
       return tudo('importacao', 'id, tipo, origem, periodo_de, periodo_ate, linhas_lidas, linhas_novas, status, criado_em',
         (q) => q.order('criado_em', { ascending: false }).limit(50));

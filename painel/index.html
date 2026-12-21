@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Painel dos gestores · Lojas</title>
-  <link rel="stylesheet" href="style.css?v=20261221">
+  <link rel="stylesheet" href="style.css?v=20261221c">
 </head>
 <body>
   <header class="topo">
@@ -22,21 +22,21 @@
   </header>
 
   <section id="tela-login" class="cartao login" hidden>
-    <p class="sobre">Painel dos gestores</p>
+    <p class="sobre">Painel das lojas</p>
     <h2>Bem-vindo de volta.</h2>
-    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado como gestor.</p>
+    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado nas lojas.</p>
     <form id="form-login">
       <label for="email">E-mail</label>
       <input id="email" type="email" required autocomplete="email">
       <button type="submit" class="btn">Enviar link de acesso</button>
     </form>
     <p id="login-msg" class="msg" role="status"></p>
-    <p class="rodape-login">Acesso restrito aos gestores das lojas</p>
+    <p class="rodape-login">Acesso restrito à equipe das lojas</p>
   </section>
 
   <section id="tela-negada" class="cartao" hidden>
-    <h2>Acesso só para gestores</h2>
-    <p>Seu usuário não tem o papel de gestor. Custo, margem e compras ficam só com os sócios.</p>
+    <h2>Sem acesso ao painel</h2>
+    <p>Seu usuário ainda não tem um papel nas lojas. Peça a um gestor para cadastrar você.</p>
   </section>
 
   <div id="cabeca" class="cabeca" hidden>
@@ -47,6 +47,7 @@
   <main id="painel" hidden>
     <nav class="abas" role="tablist">
       <button role="tab" data-aba="resumo" aria-selected="true">Resumo</button>
+      <button role="tab" data-aba="clientes">Clientes</button>
       <button role="tab" data-aba="estoque">Estoque e giro</button>
       <button role="tab" data-aba="lucro">Lucro por produto</button>
       <button role="tab" data-aba="margem">Margem por produto</button>
@@ -69,7 +70,7 @@
       <label data-so="conferencia">Dia
         <select id="f-dia"></select>
       </label>
-      <label data-so="estoque lucro margem conferencia">Buscar
+      <label data-so="estoque lucro margem conferencia clientes">Buscar
         <input id="f-busca" type="search" placeholder="Produto, marca ou referência">
       </label>
       <label data-so="estoque">Situação
@@ -92,9 +93,10 @@
     <section id="aba-conferencia" class="aba" hidden></section>
     <section id="aba-compras" class="aba" hidden></section>
     <section id="aba-importacoes" class="aba" hidden></section>
+    <section id="aba-clientes" class="aba" hidden></section>
   </main>
 
   <div id="dica" class="dica" role="tooltip" hidden></div>
-  <script type="module" src="app.js?v=20261221"></script>
+  <script type="module" src="app.js?v=20261221c"></script>
 </body>
 </html>

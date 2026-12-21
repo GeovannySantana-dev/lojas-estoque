@@ -1,6 +1,6 @@
 // Painel dos gestores. Sem build: abre direto no navegador.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarDemo } from './dados-demo.js?v=20261221';
+import { criarDemo } from './dados-demo.js?v=20261221c';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -23,6 +23,7 @@ let lojas = [];
 let parametros = {};
 let despesas = [];         // despesas de cada loja (só gestor)
 let abaAtual = 'resumo';
+let papelAtual = null;     // gestor vê tudo; gerente e vendedora, só a aba Clientes da própria loja
 const abertos = new Set(); // grupos expandidos na aba Estoque
 let compraEditando = null;
 
@@ -39,7 +40,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarSupabase } = await import('./dados-supabase.js?v=20261221');
+    const { criarSupabase } = await import('./dados-supabase.js?v=20261221c');
     fonte = criarSupabase(config);
   } else {
     fonte = criarDemo();
@@ -53,13 +54,21 @@ async function iniciar() {
 
   let papel;
   try { papel = await fonte.papel(); } catch (e) { return mostrarErroGeral(e); }
-  if (papel !== 'gestor') { $('#tela-negada').hidden = false; return; }
+  if (!['gestor', 'gerente', 'vendedora'].includes(papel)) { $('#tela-negada').hidden = false; return; }
+  papelAtual = papel;
 
+  // Parâmetros e despesas são só dos gestores: para os demais o banco devolve vazio.
   [lojas, parametros, despesas] = await Promise.all([fonte.lojas(), fonte.parametros(), fonte.despesas()]);
   $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   $('#painel').hidden = false;
   $('#cabeca').hidden = false;
   ligarEventos();
+  if (papel !== 'gestor') {
+    $$('.abas button').forEach((b) => { b.hidden = b.dataset.aba !== 'clientes'; });
+    $('#cabeca .sobre').textContent = 'Painel da loja';
+    trocarAba('clientes');
+    return;
+  }
   trocarAba('resumo');
   atualizarPendentes();
 }
@@ -98,13 +107,16 @@ function trocarAba(aba) {
   $$('.abas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aba === aba)));
   $$('.aba').forEach((s) => { s.hidden = s.id !== `aba-${aba}`; });
   $$('.filtros [data-so]').forEach((l) => { l.hidden = !l.dataset.so.split(' ').includes(aba); });
-  $('#f-loja').closest('label').hidden = aba === 'importacoes' || aba === 'margem';   // margem é do catálogo, não por loja
+  $('#f-loja').closest('label').hidden = aba === 'importacoes' || aba === 'margem'   // margem é do catálogo, não por loja
+    || papelAtual !== 'gestor';                                                    // os demais só veem a própria loja
+  $('#f-busca').placeholder = aba === 'clientes' ? 'Nome ou telefone' : 'Produto, marca ou referência';
   desenhar();
 }
 
 const TITULOS = {
   resumo: 'Como estão as lojas', estoque: 'O que tem na prateleira', lucro: 'Quanto cada modelo rende',
   margem: 'Margem de cada produto', conferencia: 'O saldo bateu?', compras: 'Compras e custos de chegada', importacoes: 'Leituras do PDV',
+  clientes: 'Quem chamar hoje',
 };
 
 // No celular as tabelas viram cartões: cada célula leva o nome da sua coluna.
@@ -132,6 +144,7 @@ async function desenhar() {
     if (abaAtual === 'conferencia') await desenharConferencia(alvo);
     if (abaAtual === 'compras') await desenharCompras(alvo);
     if (abaAtual === 'importacoes') await desenharImportacoes(alvo);
+    if (abaAtual === 'clientes') await desenharClientes(alvo);
     rotularTabelas(alvo);
   } catch (e) {
     alvo.innerHTML = `<div class="erro">Erro ao ler o banco: ${esc(e.message)}</div>`;
@@ -755,6 +768,236 @@ async function desenharConferencia(alvo) {
         <div class="l"><span>Entraram sem compra</span><span>${fmtN.format(d.entrou)}</span></div>
         <div class="l"><span>Saíram sem venda</span><span>${fmtN.format(d.saiu)}</span></div>` });
   }
+}
+
+// ---------- Clientes: RFM, pós-compra e recompra ----------
+// O painel NÃO envia mensagens: o botão abre o WhatsApp com o texto pronto e a vendedora decide
+// se manda. Quem pediu para não receber some das listas.
+const MARCA_LOJA = 'Vitrine';
+const DDD_PADRAO = '11';             // telefone cadastrado sem DDD
+const NOMES_R = ['240+ dias', '121–240', '61–120', '31–60', 'até 30'];
+const NOMES_F = ['1', '2', '3', '4–5', '6+'];
+const SEGMENTOS = ['Campeãs', 'Fiéis', 'Novas', 'Promissoras', 'Precisam de atenção', 'Não pode perder', 'Em risco', 'Hibernando', 'Perdidas'];
+const SOBRE_SEGMENTO = {
+  'Campeãs': 'compram muito e compraram há pouco', 'Fiéis': 'voltam sempre', 'Novas': 'primeira compra há pouco',
+  'Promissoras': 'compraram há pouco, 2 ou 3 vezes', 'Precisam de atenção': 'última compra há 2 a 4 meses',
+  'Não pode perder': 'compravam muito e sumiram', 'Em risco': 'compravam e estão sumindo', 'Hibernando': 'última compra há 4 a 8 meses',
+  'Perdidas': 'última compra há mais de 8 meses',
+};
+const filtroClientes = { r: null, f: null, segmento: null };
+
+const soDigitos = (t) => String(t ?? '').replace(/\D/g, '');
+function telefoneWa(t) {
+  const d = soDigitos(t);
+  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return d;
+  if (d.length === 10 || d.length === 11) return `55${d}`;
+  if (d.length === 8 || d.length === 9) return `55${DDD_PADRAO}${d}`;
+  return null;
+}
+function fmtTel(t) {
+  const w = telefoneWa(t);
+  if (!w) return t ? esc(t) : '—';
+  const d = w.slice(2);
+  return `<span class="tel">(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}</span>`;
+}
+const capital = (p) => p.charAt(0).toLocaleUpperCase('pt-BR') + p.slice(1).toLocaleLowerCase('pt-BR');
+const primeiroNome = (n) => capital(String(n ?? '').trim().split(/\s+/)[0] || '');
+const nomeBonito = (n) => String(n ?? '').trim().split(/\s+/).map((p) => (p.length > 2 ? capital(p) : p.toLocaleLowerCase('pt-BR'))).join(' ');
+
+function textoPos(c, itens) {
+  const pecas = itens.filter((i) => i.cliente_id === c.cliente_id && i.dia === c.ultima_compra);
+  const oQue = pecas.length === 1 ? `da peça que levou (${nomeBonito(pecas[0].descricao)})` : 'das peças que levou';
+  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}. Passando para saber se você gostou ${oQue}. `
+    + 'Se precisar de outro tamanho ou de alguma ajuda, é só me chamar por aqui.';
+}
+function textoRecompra(c) {
+  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}. Chegaram novidades que combinam com você. `
+    + 'Quer que eu separe algumas peças para você dar uma olhada?';
+}
+const linkWa = (c, texto) => `https://wa.me/${telefoneWa(c.telefone)}?text=${encodeURIComponent(texto)}`;
+const haDias = (n) => (n === 0 ? 'hoje' : n === 1 ? 'ontem' : `há ${fmtN.format(n)} dias`);
+
+async function desenharClientes(alvo) {
+  const todas = await ler('clientes', () => fonte.clientes());
+  const gestor = papelAtual === 'gestor';
+  const lf = gestor ? lojaFiltro() : null;
+  const base = todas.filter((c) => !lf || Number(c.loja_id) === lf);
+  const pPos = parametros.pos_compra_dias ?? 3;
+  const pPausa = parametros.recompra_pausa_dias ?? 30;
+  const contatavel = (c) => !c.nao_contatar && telefoneWa(c.telefone);
+  const dia10 = (s) => (s ? String(s).slice(0, 10) : null);
+
+  // Pós-compra: comprou há 3 a 10 dias e ninguém chamou depois dessa compra.
+  const pos = base.filter((c) => contatavel(c) && c.dias >= pPos && c.dias <= pPos + 7
+    && !(dia10(c.ultimo_pos_compra) >= c.ultima_compra)).sort((a, b) => a.dias - b.dias);
+  // Recompra: a data prevista chegou (ou chega em até 3 dias), sem atraso de mais de 60 dias,
+  // e ninguém chamou para recompra nos últimos 30 dias.
+  const ate = isoDia(diasAtras(-3)); const atraso = isoDia(diasAtras(60)); const pausa = isoDia(diasAtras(pPausa));
+  const idsPos = new Set(pos.map((c) => c.cliente_id));
+  const rec = base.filter((c) => contatavel(c) && !idsPos.has(c.cliente_id) && c.dias > pPos + 7
+    && c.recompra_em <= ate && c.recompra_em >= atraso && !(dia10(c.ultima_recompra) >= pausa))
+    .sort((a, b) => (a.recompra_em < b.recompra_em ? -1 : 1));
+  const idsItens = pos.slice(0, 60).map((c) => c.cliente_id);
+  const itens = await ler(`itens:${idsItens.join(',')}`, () => fonte.itensCliente(idsItens));
+
+  // Grade RFM
+  const grade = Array.from({ length: 5 }, () => Array(5).fill(0));
+  base.forEach((c) => { grade[c.f - 1][c.r - 1] += 1; });
+  const maxCel = Math.max(1, ...grade.flat());
+  const porSeg = SEGMENTOS.map((nome) => ({ nome, n: base.filter((c) => c.segmento === nome).length })).filter((s) => s.n);
+  const voltaram = base.filter((c) => c.compras >= 2).length;
+  const gasto = base.reduce((t, c) => t + (num(c.valor) ?? 0), 0);
+
+  // Lista completa (filtrada pela grade, pelo segmento e pela busca)
+  const busca = $('#f-busca').value.trim().toLocaleLowerCase('pt-BR');
+  const bDig = soDigitos(busca);
+  const fc = filtroClientes;
+  const lista = base.filter((c) => (!fc.r || (c.r === fc.r && c.f === fc.f)) && (!fc.segmento || c.segmento === fc.segmento)
+    && (!busca || String(c.nome ?? '').toLocaleLowerCase('pt-BR').includes(busca) || (bDig.length >= 4 && soDigitos(c.telefone).includes(bDig))))
+    .sort((a, b) => (a.ultima_compra < b.ultima_compra ? 1 : -1));
+  const rotFiltro = fc.r ? `Última compra ${NOMES_R[fc.r - 1].replace(/(\d)$/, '$1 dias')}, ${NOMES_F[fc.f - 1]} ${fc.f === 1 ? 'compra' : 'compras'} em 12 meses` : fc.segmento;
+
+  const cel = (r, f) => {
+    const n = grade[f - 1][r - 1];
+    const forca = n ? Math.round(10 + 82 * (n / maxCel)) : 0;
+    const ativa = fc.r === r && fc.f === f;
+    return `<button class="rfm-cel${forca > 50 ? ' forte' : ''}${ativa ? ' ativa' : ''}" data-r="${r}" data-f="${f}"
+      style="--forca:${forca}%" aria-label="Recência ${NOMES_R[r - 1]}, ${NOMES_F[f - 1]} compras: ${n} clientes">${n ? fmtN.format(n) : ''}</button>`;
+  };
+  const acoes = (c, tipo, texto) => `<div class="cl-acoes">
+      <a class="btn" href="${esc(linkWa(c, texto))}" target="_blank" rel="noopener">Abrir no WhatsApp</a>
+      <button class="btn btn-sec" data-acao="feito" data-id="${c.cliente_id}" data-tipo="${tipo}">Já chamei</button>
+      <button class="btn-link" data-acao="sair" data-id="${c.cliente_id}">Não quer receber</button></div>`;
+  const nomeLoja = (id) => esc(lojas.find((l) => Number(l.id) === Number(id))?.nome ?? '');
+  const cartao = (c, tipo, texto, det) => `<li class="cl">
+      <div class="cl-topo"><b>${esc(nomeBonito(c.nome))}</b><span class="tag">${esc(c.segmento)}</span></div>
+      <div class="cl-det">${det}${gestor && !lf ? ` · ${nomeLoja(c.loja_id)}` : ''} · ${fmtTel(c.telefone)}</div>
+      <details class="cl-texto"><summary>Ver mensagem sugerida</summary><p>${esc(texto)}</p></details>
+      ${acoes(c, tipo, texto)}</li>`;
+  const MAX = 40;
+  const listaContato = (itensL, fn, vazio) => (itensL.length
+    ? `<ul class="cl-lista">${itensL.slice(0, MAX).map(fn).join('')}</ul>${itensL.length > MAX ? `<p class="nota">Mostrando ${MAX} de ${fmtN.format(itensL.length)}. As demais aparecem conforme estas forem chamadas.</p>` : ''}`
+    : `<div class="vazio">${vazio}</div>`);
+
+  alvo.innerHTML = `
+    <div class="blocos">
+      ${bloco('Clientes', fmtN.format(base.length), 'compraram nos últimos 12 meses')}
+      ${bloco('Voltaram a comprar', pct(base.length ? voltaram / base.length : null, 0), `${fmtN.format(voltaram)} compraram 2 vezes ou mais`)}
+      ${bloco('Para chamar agora', fmtN.format(pos.length + rec.length), `${fmtN.format(pos.length)} pós-compra e ${fmtN.format(rec.length)} recompra`, { destaque: true })}
+      ${gestor ? bloco('Gasto médio', reais0(base.length ? gasto / base.length : null), 'por cliente em 12 meses') : ''}
+    </div>
+    <div class="duas">
+      <div class="painel-caixa">
+        <h3>Pós-compra</h3>
+        <p class="nota">Compraram há ${pPos} a ${pPos + 7} dias. Pergunte se gostaram das peças.</p>
+        ${listaContato(pos, (c) => cartao(c, 'pos_compra', textoPos(c, itens), `comprou ${haDias(c.dias)}`), 'Ninguém para o pós-compra agora.')}
+      </div>
+      <div class="painel-caixa">
+        <h3>Hora da recompra</h3>
+        <p class="nota">Pelo ritmo de cada cliente, é hora de voltar. Quem comprou uma vez só: ${parametros.recompra_primeira_dias ?? 45} dias depois.</p>
+        ${listaContato(rec, (c) => cartao(c, 'recompra', textoRecompra(c),
+          `última compra ${haDias(c.dias)}${c.compras > 1 ? `, volta a cada ~${c.intervalo_dias} dias` : ''}`), 'Ninguém na hora da recompra agora.')}
+      </div>
+    </div>
+    <div class="duas">
+      <div class="painel-caixa">
+        <div class="caixa-topo"><h3>Mapa RFM</h3><button class="btn-link" id="rfm-tabela">Ver como tabela</button></div>
+        <p class="nota">Cada quadrado conta as clientes por recência (há quanto tempo compraram) e frequência (quantas compras em 12 meses). Clique para ver a lista.</p>
+        <div id="rfm-grade" class="rfm" role="group" aria-label="Mapa RFM">
+          <div class="rfm-eixo-y">Compras em 12 meses</div>
+          ${[5, 4, 3, 2, 1].map((f) => `<div class="rfm-rot-y">${NOMES_F[f - 1]}</div>${[1, 2, 3, 4, 5].map((r) => cel(r, f)).join('')}`).join('')}
+          <div></div>${NOMES_R.map((n) => `<div class="rfm-rot-x">${n}</div>`).join('')}
+          <div></div><div class="rfm-eixo-x">Última compra: da mais antiga para a mais recente</div>
+        </div>
+        <div id="rfm-tab" hidden><div class="tabela-wrap"><table>
+          <thead><tr><th>Compras em 12 meses</th>${NOMES_R.map((n) => `<th class="n">${n}</th>`).join('')}</tr></thead>
+          <tbody>${[5, 4, 3, 2, 1].map((f) => `<tr><td>${NOMES_F[f - 1]}</td>${[1, 2, 3, 4, 5].map((r) => `<td class="n">${fmtN.format(grade[f - 1][r - 1])}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div></div>
+      </div>
+      <div class="painel-caixa" id="g-seg">
+        <h3>Clientes por grupo</h3>
+        ${barrasH(porSeg, { valor: (s) => s.n, nome: (s) => s.nome, rotulo: (s) => fmtN.format(s.n), aria: 'Clientes por grupo' })}
+        ${explica('Recência: até 30 dias = 5, 31–60 = 4, 61–120 = 3, 121–240 = 2, mais = 1. Frequência: compras (dias diferentes) nos últimos 12 meses. '
+          + 'Campeãs: recência e frequência 4 ou 5. Fiéis: as duas 3 ou mais. Novas: compraram há pouco pela primeira vez. Promissoras: compraram há pouco, mais de uma vez. '
+          + 'Precisam de atenção: recência 3. Não pode perder: compravam 4+ vezes e sumiram. Em risco: compravam 3 vezes e sumiram. Hibernando: recência 2. Perdidas: recência 1. '
+          + 'Consumidor final e venda sem cliente identificada ficam de fora. O mapa é recalculado todo dia às 8h45.')}
+      </div>
+    </div>
+    <div class="painel-caixa">
+      <div class="caixa-topo"><h3>${rotFiltro ? esc(rotFiltro) : 'Todas as clientes'} <small class="nota">${fmtN.format(lista.length)}</small></h3>
+        ${rotFiltro ? '<button class="btn-link" id="cl-limpar">Mostrar todas</button>' : ''}</div>
+      ${lista.length ? `<div class="tabela-wrap"><table>
+        <thead><tr><th>Cliente</th><th>Telefone</th><th>Grupo</th><th>Última compra</th><th class="n">Compras</th><th class="n">Peças</th>
+          ${gestor ? '<th class="n">Gasto</th><th>CPF</th>' : ''}<th>Recompra</th><th></th></tr></thead>
+        <tbody>${lista.slice(0, 200).map((c) => `<tr${c.nao_contatar ? ' class="apagada"' : ''}>
+          <td>${esc(nomeBonito(c.nome))}${gestor && !lf ? `<small class="nota"> ${nomeLoja(c.loja_id)}</small>` : ''}</td>
+          <td>${fmtTel(c.telefone)}</td><td>${esc(c.segmento)}</td><td>${dataBR(c.ultima_compra)} <small class="nota">${haDias(c.dias)}</small></td>
+          <td class="n">${fmtN.format(c.compras)}</td><td class="n">${fmtN.format(c.pecas)}</td>
+          ${gestor ? `<td class="n">${reais0(num(c.valor))}</td><td>${esc(c.cpf ?? '—')}</td>` : ''}
+          <td>${dataBR(c.recompra_em)}</td>
+          <td>${c.nao_contatar ? `não quer receber${gestor ? ` <button class="btn-link" data-acao="voltar" data-id="${c.cliente_id}">desfazer</button>` : ''}`
+            : telefoneWa(c.telefone) ? `<a class="btn-link" href="${esc(linkWa(c, `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : 'sem telefone'}</td></tr>`).join('')}</tbody>
+      </table></div>${lista.length > 200 ? `<p class="nota">Mostrando as 200 que compraram mais recentemente. Use a busca ou o mapa para achar as demais.</p>` : ''}`
+      : `<div class="vazio">${todas.length ? 'Nenhuma cliente com esse filtro.' : 'Ainda não há clientes: elas aparecem depois que as vendas forem lidas com a ficha da cliente.'}</div>`}
+    </div>`;
+
+  // Interações
+  $$('.rfm-cel', alvo).forEach((b) => b.addEventListener('click', () => {
+    const r = Number(b.dataset.r); const f = Number(b.dataset.f);
+    const igual = fc.r === r && fc.f === f;
+    Object.assign(fc, { r: igual ? null : r, f: igual ? null : f, segmento: null });
+    desenhar();
+  }));
+  const dicaEl = $('#dica');
+  $$('.rfm-cel', alvo).forEach((b) => {
+    const mostrar = (ev) => {
+      const r = Number(b.dataset.r); const f = Number(b.dataset.f); const n = grade[f - 1][r - 1];
+      dicaEl.innerHTML = `<b>${fmtN.format(n)} ${n === 1 ? 'cliente' : 'clientes'}</b>
+        <div class="l"><span>Última compra</span><span>${NOMES_R[r - 1]}</span></div>
+        <div class="l"><span>Compras em 12 meses</span><span>${NOMES_F[f - 1]}</span></div>`;
+      dicaEl.hidden = false;
+      dicaEl.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - dicaEl.offsetWidth - 8)}px`;
+      dicaEl.style.top = `${ev.clientY + 14}px`;
+    };
+    b.addEventListener('pointermove', mostrar);
+    b.addEventListener('pointerleave', () => { dicaEl.hidden = true; });
+  });
+  $$('#g-seg .bh', alvo).forEach((b) => {
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', () => {
+      const nome = porSeg[Number(b.dataset.i)].nome;
+      Object.assign(fc, { r: null, f: null, segmento: fc.segmento === nome ? null : nome });
+      desenhar();
+    });
+  });
+  ligarDicaH($('#g-seg', alvo), porSeg, (s) => `<b>${esc(s.nome)}</b><div class="l"><span>${esc(SOBRE_SEGMENTO[s.nome] ?? '')}</span><span>${fmtN.format(s.n)}</span></div>`);
+  $('#cl-limpar', alvo)?.addEventListener('click', () => { Object.assign(fc, { r: null, f: null, segmento: null }); desenhar(); });
+  $('#rfm-tabela', alvo).addEventListener('click', (ev) => {
+    const t = $('#rfm-tab'); const g = $('#rfm-grade');
+    t.hidden = !t.hidden; g.hidden = !t.hidden;
+    ev.target.textContent = t.hidden ? 'Ver como tabela' : 'Ver como mapa';
+  });
+  $$('[data-acao]', alvo).forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.dataset.id);
+    const c = todas.find((x) => x.cliente_id === id);
+    if (!c) return;
+    const acao = b.dataset.acao;
+    if (acao === 'sair' && !confirm(`${nomeBonito(c.nome)} pediu para não receber mensagens? Ela sai das listas (só um gestor desfaz).`)) return;
+    b.disabled = true;
+    try {
+      if (acao === 'feito') {
+        await fonte.registrarContato(id, b.dataset.tipo);
+        c[b.dataset.tipo === 'pos_compra' ? 'ultimo_pos_compra' : 'ultima_recompra'] = new Date().toISOString();
+      } else {
+        await fonte.naoContatar(id, acao === 'sair');
+        c.nao_contatar = acao === 'sair';
+      }
+      desenhar();
+    } catch (e) {
+      b.disabled = false;
+      alert(`Não foi possível salvar: ${e.message}`);
+    }
+  }));
 }
 
 // ---------- Importações ----------

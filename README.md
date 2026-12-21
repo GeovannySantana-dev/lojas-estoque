@@ -20,7 +20,7 @@ Ninguém digita quantidade aqui: o estoque vem sempre do PDV, então não existe
 | Papel | Vê | Não vê |
 |---|---|---|
 | Gestor (sócios) | Tudo: custo, margem, lucro, compras, fornecedores. Completa frete e impostos das compras | — |
-| Gerente de loja | Catálogo, preço, saldo e vendas da própria loja | Custo, margem, lucro, compras, outras lojas |
+| Gerente de loja | Catálogo, preço, saldo e vendas da própria loja; clientes da loja (nome, telefone, RFM) | Custo, margem, lucro, compras, outras lojas, CPF e gasto das clientes |
 | Vendedora | O mesmo que a gerente | O mesmo que a gerente |
 | Sem login | Nada | Tudo |
 
@@ -41,6 +41,7 @@ supabase/
     0008_importador_formato_real.sql  ajustes ao formato real da API (sem código de barras, hora "12.41" etc.)
     0009_conferencia_saldo.sql     conferência diária do saldo (foto anterior − vendas × foto do dia)
     0012_entradas_use.sql          notas de entrada da USE viram compras; margem usa compra só depois de conferida
+    0013_clientes_rfm.sql          clientes das vendas, RFM diário, listas de pós-compra e recompra, registro de contato
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -55,6 +56,7 @@ supabase/
     importador.sql            mesmo esquema, para as funções de gravação do importador
     conferencia.sql           mesmo esquema, para a conferência de saldo e quem pode vê-la
     entradas.sql              mesmo esquema, para a gravação das notas de entrada
+    clientes.sql              mesmo esquema, para clientes, RFM e quem vê CPF e valores
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -94,6 +96,8 @@ Página estática em `painel/` (HTML, CSS e JavaScript, sem build). Abas:
 - **Conferência de saldo**: o que não bateu entre duas fotos do saldo do PDV, dia a dia, e as peças
   com saldo negativo (veja abaixo).
 - **Importações**: histórico das leituras de dados do PDV.
+- **Clientes**: quem chamar hoje (pós-compra e recompra), mapa RFM e lista de clientes (veja abaixo).
+  É a única aba que gerente e vendedora veem, só com as clientes da própria loja.
 
 Para ver sem banco, abra com `?demo` ou sem `config.js`: o painel usa dados **fictícios**
 (`painel/dados-demo.js`). Para ligar ao banco, copie `config.example.js` para `config.js` com a URL do
@@ -280,6 +284,36 @@ em cada abertura do painel levava alguns segundos; guardado, a leitura é imedia
 Quem vê: gestores (todas as lojas) e o gerente da própria loja. Vendedoras não veem. Só quantidades,
 nada de custo. A função só roda pelo agendamento (`service_role`); usuários logados só leem.
 `select lojas.conferir_saldos(60);` refaz os últimos 60 dias.
+
+## Clientes: RFM, pós-compra e recompra
+
+Cada venda do PDV traz a ficha da cliente. O importador grava a cliente (`cliente`: nome, CPF, telefone,
+e-mail, nascimento, cidade e bairro; endereço, RG e limite de crédito não são gravados) e liga a venda a ela
+(`venda.cliente_id`). "Consumidor final" e venda sem CPF nem telefone ficam fora do RFM.
+
+Todo dia às 8h45 (`calcular_rfm()`, pg_cron `calcular-rfm`) cada cliente que comprou nos últimos 12 meses ganha:
+
+- **R** (recência): última compra até 30 dias = 5, 31–60 = 4, 61–120 = 3, 121–240 = 2, mais = 1.
+- **F** (frequência): dias com compra em 12 meses: 1, 2, 3, 4–5, 6 ou mais.
+- **M** (valor): quintis do gasto em 12 meses (só gestores veem).
+- **Grupo**: Campeãs, Fiéis, Novas, Promissoras, Precisam de atenção, Não pode perder, Em risco, Hibernando, Perdidas.
+- **Recompra prevista**: última compra + intervalo médio entre as compras dela (entre 30 e 120 dias);
+  quem comprou uma vez só, 45 dias depois.
+
+Listas da aba Clientes (os números ficam em `parametro`):
+
+- **Pós-compra**: comprou há 3 a 10 dias e ninguém chamou depois dessa compra.
+- **Hora da recompra**: a data prevista chegou (ou chega em até 3 dias), com até 60 dias de atraso, e ninguém
+  chamou para recompra nos últimos 30 dias.
+
+O painel **não envia nada**: o botão abre o WhatsApp com uma mensagem sugerida e a vendedora decide se manda.
+"Já chamei" grava em `cliente_contato` (`registrar_contato`) e tira a cliente da lista; "Não quer receber"
+(`marcar_nao_contatar`) tira de todas as listas, e só um gestor desfaz. O painel lê pelas visões
+`cliente_painel` e `cliente_compra_item`, que filtram pela loja da última compra e escondem CPF e valores de
+quem não é gestor; as tabelas não têm política e ninguém logado lê direto.
+
+Histórico: o modo `releitura` do importador relê 12 meses de vendas uma vez (venda que já existe só ganha a
+cliente; itens e custo congelado não mudam), com teto próprio (`teto_releitura`, padrão 1200 créditos).
 
 ## Próximos passos
 

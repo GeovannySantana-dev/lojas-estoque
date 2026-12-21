@@ -285,3 +285,29 @@ tr.pendente td:first-child { box-shadow: inset 3px 0 0 var(--atencao); }
   .tabela-wrap td[colspan] { display: block; text-align: left; }
   .tabela-wrap td[colspan]::before { display: none; }
 }
+
+/* ---------- Clientes (RFM, pós-compra e recompra) ---------- */
+.rfm { display: grid; grid-template-columns: 28px auto repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 14px; align-items: stretch; }
+.rfm-eixo-y { grid-row: 1 / span 5; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; font-size: 12px; color: var(--texto-2); }
+.rfm-rot-y { grid-column: 2; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; font-size: 12px; color: var(--texto-2); font-variant-numeric: tabular-nums; }
+.rfm > div:empty { grid-column: span 2; }
+.rfm-rot-x { text-align: center; font-size: 11px; color: var(--texto-2); padding-top: 4px; }
+.rfm-eixo-x { grid-column: 3 / span 5; text-align: center; font-size: 12px; color: var(--texto-2); }
+.rfm-cel {
+  min-height: 48px; border: 0; border-radius: 4px; cursor: pointer; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--marca) var(--forca), var(--superficie-2)); color: var(--texto);
+}
+.rfm-cel.forte { color: var(--superficie); }
+.rfm-cel:hover, .rfm-cel:focus-visible { outline: 2px solid var(--texto); outline-offset: -2px; }
+.rfm-cel.ativa { outline: 3px solid var(--texto); outline-offset: -3px; }
+.cl-lista { list-style: none; margin: 12px 0 0; padding: 0 4px 0 0; display: grid; gap: 10px; max-height: 620px; overflow-y: auto; }
+.tel { white-space: nowrap; }
+.cl { border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 12px 14px; background: var(--superficie); }
+.cl-topo { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.cl-det { font-size: 13px; color: var(--texto-2); margin-top: 2px; }
+.cl-texto { margin-top: 6px; font-size: 13px; }
+.cl-texto summary { cursor: pointer; color: var(--marca-texto); }
+.cl-texto p { margin: 6px 0 0; padding: 8px 10px; background: var(--superficie-2); border-radius: var(--raio-p); }
+.cl-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.cl-acoes .btn { min-height: 36px; padding: 6px 14px; font-size: 14px; text-decoration: none; display: inline-flex; align-items: center; }
+tr.apagada td { color: var(--texto-2); }

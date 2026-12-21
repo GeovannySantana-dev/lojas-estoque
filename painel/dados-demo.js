@@ -43,6 +43,43 @@ function conferenciaDemo(lojas, skus, hoje) {
   return { dias, itens };
 }
 
+// Clientes fictícias com as mesmas regras de RFM do banco (calcular_rfm).
+function clientesDemo(lojas, modelos, hoje, gestor) {
+  const r = sorteio(4242);
+  const nomes = ['ANA', 'BEATRIZ', 'CAMILA', 'DANIELA', 'ELISA', 'FERNANDA', 'GABRIELA', 'HELENA', 'ISABELA', 'JULIANA',
+    'LARISSA', 'MARIANA', 'NATÁLIA', 'PATRÍCIA', 'RAFAELA', 'SOFIA', 'TATIANE', 'VANESSA'];
+  const sobren = ['EXEMPLO', 'FICTÍCIA', 'MODELO', 'TESTE', 'DEMONSTRAÇÃO'];
+  const segmento = (rr, f) => (rr >= 4 && f >= 4 ? 'Campeãs' : rr >= 3 && f >= 3 ? 'Fiéis' : rr >= 4 && f === 1 ? 'Novas'
+    : rr >= 4 ? 'Promissoras' : rr === 3 ? 'Precisam de atenção' : f >= 4 ? 'Não pode perder' : f === 3 ? 'Em risco'
+    : rr === 2 ? 'Hibernando' : 'Perdidas');
+  const clientes = []; const itens = [];
+  for (let id = 1; id <= 420; id++) {
+    const compras = r() < 0.55 ? 1 : r() < 0.6 ? 2 : r() < 0.6 ? 3 : 4 + Math.floor(r() * 5);
+    const dias = Math.floor(Math.pow(r(), 1.6) * 360);
+    const intervalo = compras > 1 ? Math.min(120, Math.max(30, Math.round((360 - dias) / compras * r() + 20))) : 45;
+    const ultima = dia(somaDias(hoje, -dias));
+    const primeira = dia(somaDias(hoje, -Math.min(364, dias + (compras - 1) * intervalo)));
+    const rr = dias <= 30 ? 5 : dias <= 60 ? 4 : dias <= 120 ? 3 : dias <= 240 ? 2 : 1;
+    const f = compras >= 6 ? 5 : compras >= 4 ? 4 : compras;
+    const pecas = compras + Math.floor(r() * compras * 2);
+    const valor = Math.round(pecas * (90 + r() * 110));
+    const nome = `${nomes[Math.floor(r() * nomes.length)]} ${sobren[Math.floor(r() * sobren.length)]}`;
+    clientes.push({
+      cliente_id: id, nome, telefone: r() < 0.93 ? `6799990${String(10000 + id).slice(1)}` : null, nao_contatar: r() < 0.02, cidade: 'Cidade Exemplo',
+      loja_id: lojas[id % lojas.length].id, primeira_compra: primeira, ultima_compra: ultima, dias, compras, pecas, r: rr, f,
+      segmento: segmento(rr, f), intervalo_dias: intervalo, recompra_em: dia(somaDias(hoje, intervalo - dias)),
+      ultima_recompra: null, ultimo_pos_compra: null, valor: gestor ? valor : null, m: null, cpf: gestor ? `000000${String(10000 + id).slice(1)}` : null,
+    });
+    const n = 1 + Math.floor(r() * 2);
+    for (let i = 0; i < n; i++) {
+      itens.push({ cliente_id: id, dia: ultima, descricao: modelos[Math.floor(r() * modelos.length)].toUpperCase(), cor: 'PRETO', tamanho: 'M', quantidade: 1 });
+    }
+  }
+  // Quintis de valor (só gestor), como o ntile(5) do banco.
+  if (gestor) [...clientes].sort((a, b) => a.valor - b.valor).forEach((c, i, l) => { c.m = 1 + Math.floor((i * 5) / l.length); });
+  return { clientes, itens };
+}
+
 export function criarDemo() {
   const r = sorteio(2026);
   const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
@@ -148,10 +185,18 @@ export function criarDemo() {
     { loja_id: 2, fixas_mes: 12000, fixas_pct: 0.33, variaveis_pct: 0.11, entrada_pct: 0.05, referencia: 'Valores fictícios' },
   ];
 
+  // ?demo&vendedora mostra o painel como a vendedora vê (só a aba Clientes, sem CPF e sem valores).
+  const papel = new URLSearchParams(location.search).has('vendedora') ? 'vendedora' : 'gestor';
+  const cli = clientesDemo(papel === 'gestor' ? lojas : lojas.slice(0, 1), modelos, hoje, papel === 'gestor');
+
   return {
     modo: 'demo',
-    async sessao() { return { email: 'gestor@exemplo.invalid' }; },
-    async papel() { return 'gestor'; },
+    async sessao() { return { email: `${papel}@exemplo.invalid` }; },
+    async papel() { return papel; },
+    async clientes() { return cli.clientes; },
+    async itensCliente(ids) { const s = new Set(ids); return cli.itens.filter((i) => s.has(i.cliente_id)); },
+    async registrarContato() {},     // demo: nada é gravado
+    async naoContatar() {},
     async sair() {},
     async lojas() { return lojas; },
     async parametros() { return parametros; },
