@@ -2,7 +2,8 @@
 //
 // - Roda em São Paulo (a USE recusa tráfego de fora do Brasil): o pg_cron chama com
 //   forceFunctionRegion=sa-east-1 e, se mesmo assim cair em outra região, a função não chama a USE.
-// - Uma "rodada" por dia: lojas → saldos de cada loja → produtos alterados → vendas de cada loja.
+// - Uma "rodada" por dia: lojas → saldos de cada loja → produtos alterados → vendas de cada loja
+//   → notas de entrada de cada loja (se as entradas falharem, o resto da rodada não é afetado).
 //   Cada chamada da função trabalha ~110 s e salva o ponto onde parou; a próxima continua.
 // - Cada chamada à USE gasta créditos: tudo é contado e a rodada para no teto diário.
 // - Modo "descoberta": 1 registro de cada rota, guarda só os NOMES dos campos (sem valores),
@@ -19,7 +20,7 @@ const POR_PAGINA = 1000;           // máximo da USE
 const CUSTO_ROTA: Record<string, number> = { "/api/v1/vendas": 5 };   // demais: 1 crédito
 
 type Tarefa = {
-  tipo: "lojas" | "saldos" | "produtos" | "vendas";
+  tipo: "lojas" | "saldos" | "produtos" | "vendas" | "entradas";
   loja?: string; pagina: number; feito: boolean; linhas: number;
   de?: string; ate?: string; todos?: boolean; obs?: unknown;
 };
@@ -122,6 +123,53 @@ async function descoberta(teto: number) {
   return { modo: "descoberta", ...r, erro, rotas };
 }
 
+// ---------- Descoberta das notas de entrada: 1 página por loja, só forma e totais ----------
+// Guarda os nomes dos campos e contagens (notas, lojas, fornecedores, datas), nunca as linhas.
+async function descobertaEntradas(teto: number) {
+  const r = { chamadas: 0, creditos: 0 };
+  const hoje = hojeSP();
+  const { data: lojas } = await db.from("loja").select("codigo_use").eq("ativa", true).order("codigo_use");
+  const conta = (xs: unknown[]) => xs.reduce((m: Record<string, number>, x) => {
+    const k = String(x ?? "null"); m[k] = (m[k] ?? 0) + 1; return m; }, {});
+  const resumo: Record<string, unknown> = {};
+  let erro: string | null = null;
+  try {
+    for (const { codigo_use: loja } of lojas ?? []) {
+      try {
+        const x = await chamarUse(r, teto, "/api/v1/entradas-estoque", {
+          dataInicio: `${somaDias(hoje, -30)}T00:00:00`, dataFim: `${hoje}T23:59:59`, loja,
+          itensPorPagina: POR_PAGINA, pagina: 1 });
+        // deno-lint-ignore no-explicit-any
+        const ls = lista(x.dados) as any[];
+        const datas = ls.map((l) => String(l.dataEntrada ?? "").slice(0, 10)).filter(Boolean).sort();
+        resumo[loja] = {
+          status: x.status, bytes: x.bytes, envelope: Array.isArray(x.dados) ? "lista" : forma(x.dados, 3),
+          campos: forma(ls[0] ?? null), linhas: ls.length,
+          notas: new Set(ls.map((l) => `${l.documento}|${l.serieNf}|${l.fornecedorCodigo}`)).size,
+          com_chave_nfe: ls.filter((l) => l.chaveNfe).length,
+          movimentos: new Set(ls.map((l) => `${l.movimentoLoja}|${l.movimento}`)).size,
+          emissao_destino: conta(ls.map((l) => `${l.lojaEmissao}>${l.lojaDestino}`)),
+          tipos: conta(ls.map((l) => l.tipo)), modelos_nf: conta(ls.map((l) => l.modeloNf)),
+          fornecedores: conta(ls.map((l) => l.fornecedor)),
+          qtde_nao_positiva: ls.filter((l) => !(Number(l.qtde) > 0)).length,
+          pecas: ls.reduce((s, l) => s + (Number(l.qtde) || 0), 0),
+          valor_compra: Math.round(ls.reduce((s, l) => s + (Number(l.qtde) || 0) * (Number(l.compra) || 0), 0)),
+          sem_compra: ls.filter((l) => !(Number(l.compra) > 0)).length,
+          primeira_data: datas[0] ?? null, ultima_data: datas[datas.length - 1] ?? null,
+        };
+      } catch (e) {
+        resumo[loja] = { erro: (e as Error).message };
+        if (e instanceof Parada && e.fatal) throw e;
+      }
+    }
+  } catch (e) { erro = (e as Error).message; }
+  await db.from("importacao").insert({
+    tipo: "descoberta", origem: "api_use", status: erro ? "erro" : "ok", chamadas: r.chamadas, creditos: r.creditos,
+    terminado_em: new Date().toISOString(), detalhe: { entradas: resumo, erro },
+  });
+  return { modo: "descoberta-entradas", ...r, erro, entradas: resumo };
+}
+
 // ---------- Rodada diária ----------
 async function rodadaDoDia(cfg: Record<string, string>): Promise<Rodada> {
   const dia = hojeSP();
@@ -162,7 +210,7 @@ async function rpc(nome: string, args: Record<string, unknown>) {
 }
 
 // Executa uma página de uma tarefa. Devolve true quando a tarefa acabou.
-async function passo(r: Rodada, t: Tarefa, teto: number): Promise<boolean> {
+async function passo(r: Rodada, t: Tarefa, teto: number, cfg: Record<string, string>): Promise<boolean> {
   const pag = { itensPorPagina: POR_PAGINA, pagina: t.pagina };
   if (t.tipo === "lojas") {
     const x = await chamarUse(r, teto, "/api/v1/lojas", pag);
@@ -177,6 +225,11 @@ async function passo(r: Rodada, t: Tarefa, teto: number): Promise<boolean> {
       r.tarefas.push(...cods.map((loja): Tarefa => ({ tipo: "saldos", loja, pagina: 1, feito: false, linhas: 0, todos: primeira })));
       r.tarefas.push({ tipo: "produtos", pagina: 1, feito: false, linhas: 0, de: primeira ? somaDias(r.dia, -365) : desde, ate: r.dia });
       r.tarefas.push(...cods.map((loja): Tarefa => ({ tipo: "vendas", loja, pagina: 1, feito: false, linhas: 0, de: desde, ate: r.dia })));
+      // Notas de entrada: na primeira vez, o mesmo histórico das vendas; depois, os últimos 7 dias
+      // (a nota pode ser lançada dias depois da emissão; ler de novo não duplica).
+      const { count } = await db.from("compra").select("id", { count: "exact", head: true });
+      const deEntradas = count ? somaDias(r.dia, -7) : somaDias(r.dia, -Number(cfg.historico_vendas_dias ?? 90));
+      r.tarefas.push(...cods.map((loja): Tarefa => ({ tipo: "entradas", loja, pagina: 1, feito: false, linhas: 0, de: deEntradas, ate: r.dia })));
       return true;
     }
   } else if (t.tipo === "saldos") {
@@ -207,6 +260,18 @@ async function passo(r: Rodada, t: Tarefa, teto: number): Promise<boolean> {
     t.obs = { vendas: (ant.vendas ?? 0) + o.vendas, itens: (ant.itens ?? 0) + o.itens,
               itens_sem_sku: (ant.itens_sem_sku ?? 0) + o.itens_sem_sku, faltando: o.faltando };
     if (ls.length < POR_PAGINA) return true;
+  } else if (t.tipo === "entradas") {
+    const x = await chamarUse(r, teto, "/api/v1/entradas-estoque", {
+      dataInicio: `${t.de}T00:00:00`, dataFim: `${t.ate}T23:59:59`, loja: t.loja!, ...pag });
+    const ls = lista(x.dados);
+    const o = await rpc("use_gravar_entradas", { p_loja: t.loja, p_linhas: ls, p_importacao: r.id }) as Record<string, number>;
+    t.linhas += ls.length;
+    // deno-lint-ignore no-explicit-any
+    const ant = (t.obs ?? {}) as any;
+    t.obs = { linhas: (ant.linhas ?? 0) + o.linhas, notas: (ant.notas ?? 0) + o.notas,
+              ignoradas: (ant.ignoradas ?? 0) + o.ignoradas, itens_sem_sku: (ant.itens_sem_sku ?? 0) + o.itens_sem_sku,
+              faltando: o.faltando };
+    if (ls.length < POR_PAGINA) return true;
   }
   t.pagina += 1;
   return false;
@@ -225,7 +290,16 @@ async function rodada(cfg: Record<string, string>) {
     for (const t of r.tarefas) {
       while (!t.feito) {
         if (Date.now() - t0 > ORCAMENTO_MS) { await salvar(r); return { modo: "rodada", dia: r.dia, continua: true, creditos: r.creditos }; }
-        t.feito = await passo(r, t, teto);
+        try {
+          t.feito = await passo(r, t, teto, cfg);
+        } catch (e) {
+          // As entradas são a última etapa e não podem derrubar a rodada: anota o erro e segue.
+          // Chave recusada (fatal) e "espere" (429) seguem o caminho normal.
+          const espera = e instanceof Parada && !e.fatal && e.message.startsWith("USE pediu");
+          if (t.tipo !== "entradas" || (e instanceof Parada && e.fatal) || espera) throw e;
+          t.obs = { ...((t.obs ?? {}) as object), erro: (e as Error).message };
+          t.feito = true;
+        }
         await salvar(r);
       }
     }
@@ -258,6 +332,7 @@ Deno.serve(async (req) => {
   try { corpo = await req.json(); } catch { /* sem corpo = rodada */ }
   try {
     if (corpo.modo === "descoberta") return json(await descoberta(Number(cfg.teto_creditos_dia ?? 400)));
+    if (corpo.modo === "descoberta-entradas") return json(await descobertaEntradas(20));
     if (cfg.ligado !== "true") return json({ modo: "rodada", parado: "importador desligado (importador_config.ligado)" });
     return json(await rodada(cfg));
   } catch (e) {

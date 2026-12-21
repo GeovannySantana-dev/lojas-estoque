@@ -40,11 +40,12 @@ supabase/
     0007_importador_use.sql        importador da API da USE: fotos de saldo, custo da USE, agenda e teto de créditos
     0008_importador_formato_real.sql  ajustes ao formato real da API (sem código de barras, hora "12.41" etc.)
     0009_conferencia_saldo.sql     conferência diária do saldo (foto anterior − vendas × foto do dia)
+    0012_entradas_use.sql          notas de entrada da USE viram compras; margem usa compra só depois de conferida
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
     enviar/                   envia pela API oficial a resposta que a vendedora escreveu
-    importar-use/             lê a API da USE (lojas, saldos, produtos, vendas) e grava no banco
+    importar-use/             lê a API da USE (lojas, saldos, produtos, vendas, notas de entrada) e grava no banco
     use-simulador/            SÓ PARA TESTE: imita a API da USE com dados fictícios (não fica publicado)
   tests/
     permissoes.sql            cria dados fictícios, testa cada papel e desfaz tudo
@@ -53,6 +54,7 @@ supabase/
     modelos.sql               mesmo esquema, para os avisos de utilidade
     importador.sql            mesmo esquema, para as funções de gravação do importador
     conferencia.sql           mesmo esquema, para a conferência de saldo e quem pode vê-la
+    entradas.sql              mesmo esquema, para a gravação das notas de entrada
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
@@ -205,6 +207,16 @@ rodada do dia terminar). Cada rodada faz, em ordem:
    na hora: o `custoReal` da foto de saldo ou, se a peça já não tem saldo, o preço de compra que a venda
    traz. Peça vendida que não está na foto vira SKU a partir da própria venda. **O cliente da venda não
    é gravado, nem o CPF da vendedora (só o nome).**
+5. **Notas de entrada** de cada loja (`/api/v1/entradas-estoque`): cada linha é um item de nota
+   (fornecedor, documento, série, produto, cor, tamanho, quantidade e preço de compra). Vira uma compra
+   por nota (loja + número/série + fornecedor) com os itens somados por peça, e aparece na aba
+   **Compras** para os gestores completarem frete e impostos. Na primeira vez lê o mesmo histórico das
+   vendas; depois, os últimos 7 dias, porque a nota pode ser lançada dias depois. Ler de novo não
+   duplica: as linhas ficam em `entrada_linha` e os itens são refeitos a partir delas. Se as entradas
+   falharem, o resto da rodada não é afetado (o erro fica anotado na tarefa).
+
+A margem só usa o custo das compras **depois que os gestores conferem** a compra; até lá continua no
+custo informado pelo PDV. O custo congelado das vendas não muda.
 
 A API não manda código de barras: a peça é identificada por código do produto + cor
 (`USE-<código>-<cor>`).
