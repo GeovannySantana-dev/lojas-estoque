@@ -48,7 +48,7 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
       return linhas.map((c) => ({ ...c, previa: previa.get(c.id) ?? '' }));
     },
     async mensagens(conversaId) {
-      return checar(await sb.from('mensagem').select('id, direcao, origem, texto, enviada_em, status_envio, erro_envio')
+      return checar(await sb.from('mensagem').select('id, direcao, origem, tipo, texto, enviada_em, status_envio, erro_envio')
         .eq('conversa_id', conversaId).order('enviada_em').limit(500));
     },
     async infoLoja(lojaId) { return checar(await sb.from('loja_info').select('*').eq('loja_id', lojaId).maybeSingle()); },
@@ -79,6 +79,58 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
     },
     async enviarModelo(conversaId, modelo, variaveis) {
       return chamar('enviar', { conversa_id: conversaId, modelo, variaveis });
+    },
+    // ---------- Galeria das peças (fotos e vídeos por modelo e cor) ----------
+    // Campo único: bipe da etiqueta, código, referência, nome, marca ou cor.
+    async buscarPeca(texto) { return checar(await sb.rpc('buscar_peca', { p_texto: texto })); },
+    // Fotos e vídeos de um modelo e cor (os da cor e os que valem para todas), com link que vale 1 hora.
+    async midias(produtoId, cor) {
+      let q = sb.from('peca_midia_lista').select('id, produto_id, cor, tipo, caminho, mime, bytes, ordem, nome_original, referencia, descricao')
+        .eq('produto_id', produtoId);
+      q = cor == null ? q.is('cor', null) : q.or(`cor.is.null,cor.eq."${String(cor).replace(/"/g, '\\"')}"`);
+      const linhas = checar(await q.order('tipo').order('ordem').order('id'));
+      if (!linhas.length) return [];
+      const links = checar(await sb.storage.from('pecas').createSignedUrls(linhas.map((m) => m.caminho), 3600));
+      const porCaminho = new Map(links.map((l) => [l.path, l.signedUrl]));
+      return linhas.map((m) => ({ ...m, url: porCaminho.get(m.caminho) ?? null }));
+    },
+    // Para a importação: peças pelas referências, com as cores que existem na PDV.
+    async pecasPorReferencia(refs) {
+      const unicas = [...new Set(refs)];
+      const saida = [];
+      for (let i = 0; i < unicas.length; i += 200) {
+        const parte = checar(await sb.from('produto').select('id, referencia_use, descricao, sku(cor)')
+          .in('referencia_use', unicas.slice(i, i + 200)));
+        saida.push(...parte.map((p) => ({ id: p.id, referencia: p.referencia_use, descricao: p.descricao,
+          cores: [...new Set((p.sku ?? []).map((s) => s.cor).filter(Boolean))] })));
+      }
+      return saida;
+    },
+    // Sobe o arquivo e registra de qual peça é. Se o registro falhar, o arquivo é apagado.
+    async subirMidia({ produtoId, cor, tipo, arquivo, mime, nomeOriginal, ordem }) {
+      const ext = mime === 'video/mp4' ? 'mp4' : mime === 'image/png' ? 'png' : 'jpg';
+      const caminho = `${produtoId}/${crypto.randomUUID()}.${ext}`;
+      checar(await sb.storage.from('pecas').upload(caminho, arquivo, { contentType: mime, upsert: false }));
+      const { error } = await sb.from('peca_midia').insert({
+        produto_id: produtoId, cor: cor ?? null, tipo, caminho, mime, bytes: arquivo.size, ordem: ordem ?? 0,
+        nome_original: nomeOriginal ?? null });
+      if (error) {
+        await sb.storage.from('pecas').remove([caminho]);
+        throw new Error(error.message);
+      }
+    },
+    async apagarMidia(m) {
+      const feito = checar(await sb.from('peca_midia').delete().eq('id', m.id).select('id'));
+      if (!feito.length) throw new Error('Sem permissão: só gestor ou gerente apaga.');
+      await sb.storage.from('pecas').remove([m.caminho]);
+    },
+    // Código de etiqueta que a busca não achou: liga uma vez à peça e cor.
+    async ligarCodigo(codigo, produtoId, cor) {
+      checar(await sb.from('peca_codigo').insert({ codigo, produto_id: produtoId, cor: cor ?? null }));
+    },
+    // Manda a foto/vídeo na conversa (API oficial). O servidor confere loja, opt-out e janela de 24 h.
+    async enviarMidia(conversaId, midiaId, legenda) {
+      return chamar('enviar', { conversa_id: conversaId, midia_id: midiaId, legenda: legenda || undefined });
     },
     async marcarUsada(sugestaoId, indice) {
       if (sugestaoId) checar(await sb.from('sugestao').update({ usada_indice: indice }).eq('id', sugestaoId));

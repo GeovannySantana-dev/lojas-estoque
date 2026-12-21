@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Atendimento WhatsApp · Lojas</title>
   <link rel="stylesheet" href="style.css?v=20261221c">
-  <link rel="stylesheet" href="atendimento.css?v=20261221b">
+  <link rel="stylesheet" href="atendimento.css?v=20261221c">
 </head>
 <body>
   <header class="topo">
@@ -14,6 +14,7 @@
     <nav class="topo-nav" aria-label="Telas">
       <a href="index.html">Painel</a>
       <a href="atendimento.html" aria-current="page">Atendimento</a>
+      <a href="galeria.html">Galeria</a>
     </nav>
     <div class="topo-dir">
       <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
@@ -101,6 +102,7 @@
           <div class="resposta-acoes">
             <button id="btn-enviar" class="btn">Enviar</button>
             <button id="btn-copiar" class="btn btn-sec">Copiar</button>
+            <button id="btn-fotos" class="btn btn-sec">Fotos da peça</button>
             <span id="copiar-msg" class="nota" role="status"></span>
           </div>
           <p id="envio-aviso" class="nota" hidden></p>
@@ -129,6 +131,15 @@
     <aside id="ficha" class="atd-ficha" aria-label="Cliente" hidden></aside>
   </main>
 
-  <script type="module" src="atendimento.js?v=20261221"></script>
+  <dialog id="dlg-galeria" class="dlg-galeria" aria-label="Fotos da peça">
+    <div class="dlg-topo">
+      <h2>Fotos da peça</h2>
+      <p id="dlg-galeria-para" class="nota"></p>
+      <button type="button" id="btn-fechar-galeria" class="btn-link">Fechar</button>
+    </div>
+    <div id="galeria-atd"></div>
+  </dialog>
+
+  <script type="module" src="atendimento.js?v=20261221c"></script>
 </body>
 </html>

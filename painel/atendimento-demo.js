@@ -151,6 +151,34 @@ const MODELOS = [
     variaveis: [nomeC, { rotulo: 'Peça', exemplo: 'calça pantalona preta 40' }, lojaV], observacao: null, ativo: true },
 ];
 
+// ---------- Galeria (demonstração) ----------
+// Fotos fictícias desenhadas aqui mesmo (quadro colorido com o nome da peça); nada é salvo.
+const TONS = { Areia: '#d8c3a5', 'Floral azul': '#7d9cc4', Preto: '#3b3b3b', 'Off-white': '#efe9de', Caramelo: '#b07945' };
+const midiasDemo = new Map();      // "ref|cor" -> [{...}]
+let seqMidia = 1;
+function desenhoDemo(texto, cor, n) {
+  const c = document.createElement('canvas');
+  c.width = 600; c.height = 800;
+  const g = c.getContext('2d');
+  g.fillStyle = TONS[cor] ?? '#c9b8a6'; g.fillRect(0, 0, 600, 800);
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(40, 640, 520, 120);
+  g.fillStyle = '#34352f'; g.font = 'bold 34px system-ui'; g.fillText(texto, 60, 690);
+  g.font = '26px system-ui'; g.fillText(`${cor} · foto ${n} (fictícia)`, 60, 735);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+function garantirMidiasDemo(p) {
+  const k = `${p.ref}|${p.cor}`;
+  if (!midiasDemo.has(k)) {
+    const qtd = p.ref === 'BLZ-305' ? 0 : p.ref === 'CAL-220' ? 1 : 3;
+    midiasDemo.set(k, Array.from({ length: qtd }, (_, i) => ({
+      id: seqMidia++, produto_id: CATALOGO.indexOf(p) + 1, cor: p.cor, tipo: 'foto', caminho: `demo/${k}/${i + 1}.jpg`,
+      mime: 'image/jpeg', bytes: 90000, ordem: i + 1, nome_original: `${p.ref}_${i + 1}.jpg`, referencia: p.ref, descricao: p.descricao,
+      url: desenhoDemo(p.descricao, p.cor, i + 1) })));
+  }
+  return midiasDemo.get(k);
+}
+const demoPapel = () => new URLSearchParams(location.search).get('papel') === 'gestor' ? 'gestor' : 'vendedora';
+
 export function criarAtendimentoDemo() {
   return {
     modo: 'demo',
@@ -158,7 +186,7 @@ export function criarAtendimentoDemo() {
     async entrar() {},
     async sair() {},
     // ?demo&papel=gestor mostra a tela como gestor (botão Avisos).
-    async papel() { return new URLSearchParams(location.search).get('papel') === 'gestor' ? 'gestor' : 'vendedora'; },
+    async papel() { return demoPapel(); },
     async lojas() { return LOJAS; },
     async conversas() {
       return CONVERSAS.map(ultimaDe).sort((a, b) => b.ultima_msg_em.localeCompare(a.ultima_msg_em));
@@ -191,6 +219,55 @@ export function criarAtendimentoDemo() {
       c.nao_lidas = 0;
       setTimeout(() => { m.status_envio = 'entregue'; }, 2000);
       setTimeout(() => { m.status_envio = 'lida'; }, 5000);
+      return { ok: true, id: m.id };
+    },
+    async buscarPeca(texto) {
+      const t = texto.trim().toLowerCase();
+      if (t.length < 2) return [];
+      return CATALOGO.map((p, i) => ({ p, i, cod: String(80000 + i) }))
+        .filter(({ p, cod }) => cod === t.replace(/^0+/, '') || p.ref.toLowerCase().startsWith(t)
+          || t.split(/\s+/).every((w) => `${p.descricao} ${p.cor}`.toLowerCase().includes(w)))
+        .map(({ p, i, cod }) => {
+          const fotos = garantirMidiasDemo(p);
+          const minha = demoPapel() === 'gestor' ? null : 1;
+          const tams = Object.keys(p.estoque[1]);
+          return { produto_id: i + 1, referencia: p.ref, descricao: p.descricao, marca: 'Marca Exemplo', cor: p.cor,
+            exato: cod === t.replace(/^0+/, '') || p.ref.toLowerCase() === t,
+            fotos: fotos.filter((m) => m.tipo === 'foto').length, videos: fotos.filter((m) => m.tipo === 'video').length,
+            tamanhos: tams.map((tm) => ({ tamanho: tm,
+              saldo: minha ? p.estoque[1][tm] : p.estoque[1][tm] + p.estoque[2][tm], outras: minha ? p.estoque[2][tm] : 0 })) };
+        });
+    },
+    async midias(produtoId) { return [...garantirMidiasDemo(CATALOGO[produtoId - 1])]; },
+    async pecasPorReferencia(refs) {
+      return CATALOGO.map((p, i) => ({ id: i + 1, referencia: p.ref, descricao: p.descricao, cores: [p.cor] }))
+        .filter((p) => refs.includes(p.referencia));
+    },
+    async subirMidia({ produtoId, cor, tipo, arquivo, mime, nomeOriginal }) {
+      await new Promise((r) => setTimeout(r, 300));
+      const p = CATALOGO[produtoId - 1];
+      garantirMidiasDemo(p).push({ id: seqMidia++, produto_id: produtoId, cor: cor ?? p.cor, tipo, caminho: `demo/${seqMidia}`,
+        mime, bytes: arquivo.size, ordem: 99, nome_original: nomeOriginal, referencia: p.ref, descricao: p.descricao,
+        url: URL.createObjectURL(arquivo) });
+    },
+    async apagarMidia(m) {
+      for (const lista of midiasDemo.values()) { const i = lista.findIndex((x) => x.id === m.id); if (i >= 0) lista.splice(i, 1); }
+    },
+    async ligarCodigo() {},
+    async enviarMidia(conversaId, midiaId, legenda) {
+      await new Promise((r) => setTimeout(r, 500));
+      const c = CONVERSAS.find((x) => x.id === conversaId);
+      if (c.contato.opt_out) throw new Error('A cliente pediu para sair. Não dá para enviar pelo painel.');
+      const ultCli = ultimaDe(c).ultima_msg_cliente_em;
+      if (!ultCli || Date.now() - new Date(ultCli).getTime() >= 86400000) {
+        throw new Error('Passaram 24 horas desde a última mensagem da cliente: foto ou vídeo só vai dentro das 24 horas.');
+      }
+      const midia = [...midiasDemo.values()].flat().find((m) => m.id === midiaId);
+      const m = { id: ++seq, direcao: 'saida', origem: 'api', tipo: midia?.tipo === 'video' ? 'video' : 'image',
+        texto: legenda || `Foto: ${midia?.descricao} (ref. ${midia?.referencia})`, enviada_em: new Date().toISOString(), status_envio: 'enviada' };
+      mensagens[conversaId].push(m);
+      if (['nova', 'aguardando_loja'].includes(c.status)) c.status = 'aguardando_cliente';
+      setTimeout(() => { m.status_envio = 'entregue'; }, 2000);
       return { ok: true, id: m.id };
     },
     async modelos() { return MODELOS.filter((m) => m.ativo); },

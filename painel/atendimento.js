@@ -1,7 +1,8 @@
 // Tela das vendedoras: conversas do WhatsApp da loja + sugestões de resposta.
 // A IA nunca envia: a vendedora copia, ajusta e manda pelo WhatsApp da loja.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarAtendimentoDemo } from './atendimento-demo.js';
+import { criarAtendimentoDemo } from './atendimento-demo.js?v=20261221d';
+import { montarGaleria } from './galeria.js?v=20261221b';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +23,8 @@ let atual = null;                 // conversa aberta
 let sugestaoAtual = null;         // { id, sugestoes }
 let usada = null;                 // índice da sugestão usada no texto
 let modelos = [];                 // avisos de utilidade aprovados (ativos)
+let papelAtual = null;
+let galeria = null;               // galeria das peças (aberta pelo botão "Fotos da peça")
 
 const hora = (s) => {
   const d = new Date(s);
@@ -40,7 +43,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js');
+    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js?v=20261221d');
     fonte = criarAtendimentoSupabase(config);
   } else {
     fonte = criarAtendimentoDemo();
@@ -54,6 +57,7 @@ async function iniciar() {
 
   const papel = await fonte.papel().catch(() => null);
   if (!papel || papel === 'integracao') { $('#tela-negada').hidden = false; return; }
+  papelAtual = papel;
 
   lojas = await fonte.lojas();
   if (papel === 'gestor' && lojas.length > 1) {
@@ -117,6 +121,9 @@ function ligarEventos() {
   $('#modelo-campos').addEventListener('input', desenharPreviaModelo);
   $('#btn-enviar-modelo').addEventListener('click', enviarModelo);
   $('#btn-avisos').addEventListener('click', abrirAvisos);
+  $('#btn-fotos').addEventListener('click', abrirGaleria);
+  $('#btn-fechar-galeria').addEventListener('click', () => $('#dlg-galeria').close());
+  $('#dlg-galeria').addEventListener('close', () => galeria?.fechar());
   $('#btn-voltar').addEventListener('click', fecharAvisos);
   $('#lista-avisos').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-nome]');
@@ -280,6 +287,29 @@ async function enviar() {
   } finally { atualizarBotaoEnviar(); }
 }
 
+// ---------- Fotos da peça (galeria) ----------
+// A vendedora bipa a etiqueta ou busca a peça e manda a foto/vídeo direto na conversa aberta.
+function abrirGaleria() {
+  const conversa = atual;
+  const motivo = bloqueioEnvio(conversa);
+  $('#dlg-galeria-para').textContent = motivo
+    ? `Para ${nomeDe(conversa)}: ${motivo.replace('texto livre', 'foto e vídeo')}`
+    : `Mandar para ${nomeDe(conversa)}`;
+  galeria = montarGaleria($('#galeria-atd'), {
+    fonte, papel: papelAtual,
+    aoMandar: motivo ? null : async (m, legenda) => {
+      await fonte.enviarMidia(conversa.id, m.id, legenda);
+      if (atual?.id === conversa.id) {
+        await carregarLista();
+        atual = conversas.find((c) => c.id === conversa.id) ?? atual;
+        await desenharMensagens();
+      }
+    },
+  });
+  $('#dlg-galeria').showModal();
+  galeria.focar();
+}
+
 // ---------- Lista ----------
 async function carregarLista() {
   try {
@@ -362,7 +392,8 @@ async function desenharMensagens() {
     const sit = m.status_envio ? ` <span class="situacao ${m.status_envio}">${SITUACAO[m.status_envio]}</span>` : '';
     const falha = m.status_envio === 'falhou'
       ? `<span class="falha">Não chegou${m.erro_envio ? `: ${esc(m.erro_envio)}` : ''}. Mande pelo celular da loja.</span>` : '';
-    return `${sep}<div class="msg-balao ${m.direcao}${m.status_envio === 'falhou' ? ' falhou' : ''}">${esc(m.texto ?? '[sem texto]')}${falha}<span class="meta">${quem}${new Date(m.enviada_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${sit}</span></div>`;
+    const midia = m.tipo === 'image' ? '📷 ' : m.tipo === 'video' ? '🎬 ' : '';
+    return `${sep}<div class="msg-balao ${m.direcao}${m.status_envio === 'falhou' ? ' falhou' : ''}">${midia}${esc(m.texto ?? (midia ? '' : '[sem texto]'))}${falha}<span class="meta">${quem}${new Date(m.enviada_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${sit}</span></div>`;
   }).join('') || '<div class="vazio">Sem mensagens.</div>';
   if (noFim) alvo.scrollTop = alvo.scrollHeight;
 }

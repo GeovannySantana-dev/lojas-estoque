@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Galeria das peças · Lojas</title>
+  <link rel="stylesheet" href="style.css?v=20261221c">
+  <link rel="stylesheet" href="atendimento.css?v=20261221c">
+</head>
+<body>
+  <header class="topo">
+    <a class="marca" href="index.html"><span class="marca-nome">vitrine</span><span class="marca-sub">lojas</span></a>
+    <nav class="topo-nav" aria-label="Telas">
+      <a href="index.html">Painel</a>
+      <a href="atendimento.html">Atendimento</a>
+      <a href="galeria.html" aria-current="page">Galeria</a>
+    </nav>
+    <div class="topo-dir">
+      <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
+      <span id="quem" class="quem"></span>
+      <button id="btn-sair" class="btn-link" hidden>Sair</button>
+    </div>
+  </header>
+
+  <section id="tela-login" class="cartao login" hidden>
+    <p class="sobre">Galeria das peças</p>
+    <h2>Fotos e vídeos das peças para mandar às clientes.</h2>
+    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado na loja.</p>
+    <form id="form-login">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" required autocomplete="email">
+      <button type="submit" class="btn">Enviar link de acesso</button>
+    </form>
+    <p id="login-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="tela-negada" class="cartao" hidden>
+    <h2>Sem acesso</h2>
+    <p>Seu usuário ainda não foi ligado a uma loja. Peça a um gestor para cadastrar você.</p>
+  </section>
+
+  <main id="galeria-pagina" class="galeria-pagina" hidden>
+    <section class="cartao">
+      <h2>Galeria das peças</h2>
+      <p class="nota">Bipe a etiqueta com o leitor (ou a câmera do celular), ou digite a referência, o nome ou a cor.</p>
+      <div id="galeria"></div>
+    </section>
+    <section id="sec-importar" class="cartao" hidden>
+      <h2>Importar fotos e vídeos em lote</h2>
+      <div id="importar"></div>
+    </section>
+  </main>
+
+  <script type="module" src="galeria-pagina.js?v=20261221b"></script>
+</body>
+</html>

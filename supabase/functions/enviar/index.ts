@@ -3,6 +3,7 @@
 // Antes de enviar confere, no servidor: conversa da loja de quem pede (RLS), cliente sem opt-out
 // e janela de 24 h aberta (fora dela a Meta só aceita mensagem modelo aprovada; aqui, só de utilidade,
 // ligada por um gestor depois de aprovada, e só para quem já escreveu para a loja).
+// Foto/vídeo da galeria das peças (midia_id): a Meta baixa o arquivo por um link assinado que vale 1 hora.
 // Sem META_ACCESS_TOKEN configurado, recusa (o envio ainda não foi ligado).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -35,14 +36,18 @@ Deno.serve(async (req) => {
 
   let corpo: {
     conversa_id?: unknown; texto?: unknown; sugestao_id?: unknown; sugestao_indice?: unknown;
-    modelo?: unknown; variaveis?: unknown;
+    modelo?: unknown; variaveis?: unknown; midia_id?: unknown; legenda?: unknown;
   };
   try { corpo = await req.json(); } catch { return resposta({ erro: "corpo inválido" }, 400); }
   const conversaId = Number(corpo.conversa_id);
   if (!Number.isInteger(conversaId)) return resposta({ erro: "conversa_id obrigatório" }, 400);
   const nomeModelo = typeof corpo.modelo === "string" && corpo.modelo ? corpo.modelo : null;
   let texto = typeof corpo.texto === "string" ? corpo.texto.trim() : "";
-  if (!nomeModelo) {
+  const midiaId = corpo.midia_id == null ? null : Number(corpo.midia_id);
+  if (midiaId !== null && !Number.isInteger(midiaId)) return resposta({ erro: "midia_id inválido" }, 400);
+  const legenda = typeof corpo.legenda === "string" ? corpo.legenda.trim() : "";
+  if (legenda.length > 1024) return resposta({ erro: "Legenda longa demais (máximo 1024 caracteres)." }, 400);
+  if (!nomeModelo && midiaId === null) {
     if (!texto) return resposta({ erro: "Escreva a mensagem antes de enviar." }, 400);
     if (texto.length > 4096) return resposta({ erro: "Mensagem longa demais (máximo 4096 caracteres)." }, 400);
   }
@@ -62,7 +67,26 @@ Deno.serve(async (req) => {
   // Mensagem modelo (utilidade): a única que a Meta entrega fora da janela de 24 h.
   // deno-lint-ignore no-explicit-any
   let mensagemMeta: Record<string, any>;
-  if (nomeModelo) {
+  let tipoMsg: string | null = null;
+  let caminhoMidia: string | null = null;
+  if (midiaId !== null) {
+    if (!janelaAberta) {
+      return resposta({
+        erro: "Passaram 24 horas desde a última mensagem da cliente: foto ou vídeo só vai dentro das 24 horas.",
+        motivo: "janela_fechada",
+      }, 409);
+    }
+    // Lida com o login de quem pede (RLS da galeria).
+    const { data: midia } = await db.from("peca_midia_lista")
+      .select("id, tipo, caminho, mime, bytes, referencia, descricao").eq("id", midiaId).maybeSingle();
+    if (!midia) return resposta({ erro: "Foto ou vídeo não encontrado na galeria." }, 404);
+    const limite = midia.tipo === "video" ? 16 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (midia.bytes && midia.bytes > limite) return resposta({ erro: "Arquivo grande demais para o WhatsApp." }, 409);
+    caminhoMidia = midia.caminho;
+    tipoMsg = midia.tipo === "video" ? "video" : "image";
+    texto = legenda || `${midia.tipo === "video" ? "Vídeo" : "Foto"}: ${midia.descricao} (ref. ${midia.referencia})`;
+    mensagemMeta = { type: tipoMsg, [tipoMsg]: { link: "", ...(legenda ? { caption: legenda } : {}) } };
+  } else if (nomeModelo) {
     if (!ultimaCliente) return resposta({ erro: "A cliente nunca escreveu para a loja: o painel não inicia conversa." }, 409);
     const { data: modelo } = await db.from("modelo_mensagem")
       .select("nome, idioma, corpo, variaveis, ativo").eq("nome", nomeModelo).maybeSingle();
@@ -106,6 +130,12 @@ Deno.serve(async (req) => {
     .eq("loja_id", conversa.loja_id).limit(1).maybeSingle();
   if (!numero) return resposta({ erro: "Esta loja ainda não tem número cadastrado." }, 409);
 
+  if (caminhoMidia && tipoMsg) {
+    const { data: assinado, error: eLink } = await servico.storage.from("pecas").createSignedUrl(caminhoMidia, 3600);
+    if (eLink || !assinado?.signedUrl) return resposta({ erro: "Não deu para preparar o arquivo para envio." }, 500);
+    mensagemMeta[tipoMsg].link = assinado.signedUrl;
+  }
+
   const r = await fetch(`https://graph.facebook.com/${VERSAO}/${numero.phone_number_id}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
@@ -124,6 +154,7 @@ Deno.serve(async (req) => {
 
   const { data: msgId, error } = await servico.rpc("registrar_envio", {
     p_conversa_id: conversaId, p_wa_message_id: waId, p_texto: texto, p_por: usuario.user.id, p_modelo: nomeModelo,
+    p_tipo: tipoMsg, p_midia_id: midiaId,
   });
   if (error) console.error("registrar_envio falhou (a mensagem SAIU)", waId, error.message);
 

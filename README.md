@@ -43,6 +43,7 @@ supabase/
     0012_entradas_use.sql          notas de entrada da USE viram compras; margem usa compra só depois de conferida
     0013_clientes_rfm.sql          clientes das vendas, RFM diário, listas de pós-compra e recompra, registro de contato
     0014_nome_loja_cliente.sql     nome da loja como a cliente conhece (assinatura das mensagens sugeridas)
+    0015_galeria_pecas.sql         galeria de fotos/vídeos por modelo e cor, busca por bipe ou texto, envio de mídia
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -58,9 +59,11 @@ supabase/
     conferencia.sql           mesmo esquema, para a conferência de saldo e quem pode vê-la
     entradas.sql              mesmo esquema, para a gravação das notas de entrada
     clientes.sql              mesmo esquema, para clientes, RFM e quem vê CPF e valores
+    galeria.sql               mesmo esquema, para a galeria, a busca e quem cadastra fotos
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
+  galeria.html              galeria das peças: busca por bipe, fotos, vídeos e importação em lote
 ```
 
 ## Banco
@@ -316,6 +319,22 @@ quem não é gestor; as tabelas não têm política e ninguém logado lê direto
 
 Histórico: o modo `releitura` do importador relê 12 meses de vendas uma vez (venda que já existe só ganha a
 cliente; itens e custo congelado não mudam), com teto próprio (`teto_releitura`, padrão 1200 créditos).
+
+## Galeria das peças (fotos e vídeos para mandar às clientes)
+
+Fotos e vídeos ficam no Storage do Supabase (pasta privada `pecas`) e a tabela `peca_midia` diz de qual
+**modelo e cor** é cada arquivo; todos os tamanhos usam as mesmas fotos. Arquivo sem cor vale para todas as cores.
+
+- **Busca num campo só** (`buscar_peca`): bipe da etiqueta com leitor USB (ele "digita" o número e aperta Enter),
+  câmera do celular (onde o navegador lê código de barras), código, referência, nome, marca ou cor. Um bipe que
+  acha um modelo e cor só abre a peça direto. Mostra o estoque por tamanho na loja de quem busca e nas outras.
+- **Etiqueta que a busca não acha**: gestor ou gerente liga o código à peça uma vez (`peca_codigo`).
+- **Quem faz o quê**: toda a equipe vê e usa; gestor e gerente cadastram, importam e apagam (no banco e no Storage).
+- **Tela Galeria** (`galeria.html`): busca, Copiar (cola com Ctrl+V no WhatsApp), Compartilhar (celular), Baixar;
+  importação em lote pelo nome do arquivo ou da pasta (`REFERENCIA_COR_1.jpg`, `REFERENCIA/frente.jpg`).
+  Fotos viram JPEG de até 1600 px; vídeo só MP4 até 16 MB (limites da API do WhatsApp).
+- **No Atendimento**: botão **Fotos da peça** abre a galeria e **Mandar** envia a foto/vídeo na conversa pela API
+  oficial (função `enviar` com `midia_id`: a Meta baixa por um link assinado de 1 hora). Só dentro das 24 horas.
 
 ## Próximos passos
 
