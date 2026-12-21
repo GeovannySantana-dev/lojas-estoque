@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Painel dos gestores · Lojas</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261221">
 </head>
 <body>
   <header class="topo">
-    <div>
-      <h1>Painel dos gestores</h1>
-      <p class="sub">Estoque, custo de chegada e margem das lojas físicas</p>
-    </div>
+    <a class="marca" href="index.html"><span class="marca-nome">vitrine</span><span class="marca-sub">lojas</span></a>
+    <nav class="topo-nav" aria-label="Telas">
+      <a href="index.html" aria-current="page">Painel</a>
+      <a href="atendimento.html">Atendimento</a>
+    </nav>
     <div class="topo-dir">
-      <a class="btn-link" href="atendimento.html">Atendimento WhatsApp</a>
       <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
       <span id="quem" class="quem"></span>
       <button id="btn-sair" class="btn-link" hidden>Sair</button>
@@ -22,20 +22,27 @@
   </header>
 
   <section id="tela-login" class="cartao login" hidden>
-    <h2>Entrar</h2>
-    <p>Digite seu e-mail. Enviamos um link de acesso. Só entra quem já foi cadastrado como gestor.</p>
+    <p class="sobre">Painel dos gestores</p>
+    <h2>Bem-vindo de volta.</h2>
+    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado como gestor.</p>
     <form id="form-login">
       <label for="email">E-mail</label>
       <input id="email" type="email" required autocomplete="email">
       <button type="submit" class="btn">Enviar link de acesso</button>
     </form>
     <p id="login-msg" class="msg" role="status"></p>
+    <p class="rodape-login">Acesso restrito aos gestores das lojas</p>
   </section>
 
   <section id="tela-negada" class="cartao" hidden>
     <h2>Acesso só para gestores</h2>
     <p>Seu usuário não tem o papel de gestor. Custo, margem e compras ficam só com os sócios.</p>
   </section>
+
+  <div id="cabeca" class="cabeca" hidden>
+    <p class="sobre">Painel dos gestores</p>
+    <h1>Como estão as lojas</h1>
+  </div>
 
   <main id="painel" hidden>
     <nav class="abas" role="tablist">
@@ -88,6 +95,6 @@
   </main>
 
   <div id="dica" class="dica" role="tooltip" hidden></div>
-  <script type="module" src="app.js?v=20261217"></script>
+  <script type="module" src="app.js?v=20261221"></script>
 </body>
 </html>

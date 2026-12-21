@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Atendimento WhatsApp · Lojas</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="atendimento.css">
+  <link rel="stylesheet" href="style.css?v=20261221">
+  <link rel="stylesheet" href="atendimento.css?v=20261221">
 </head>
 <body>
   <header class="topo">
-    <div>
-      <h1>Atendimento WhatsApp</h1>
-      <p class="sub">A IA sugere, você decide o que mandar</p>
-    </div>
+    <a class="marca" href="index.html"><span class="marca-nome">vitrine</span><span class="marca-sub">lojas</span></a>
+    <nav class="topo-nav" aria-label="Telas">
+      <a href="index.html">Painel</a>
+      <a href="atendimento.html" aria-current="page">Atendimento</a>
+    </nav>
     <div class="topo-dir">
       <span id="selo-demo" class="selo" hidden>Demonstração · dados fictícios</span>
       <button id="btn-avisos" class="btn-link" hidden>Avisos</button>
@@ -23,14 +24,16 @@
   </header>
 
   <section id="tela-login" class="cartao login" hidden>
-    <h2>Entrar</h2>
-    <p>Digite seu e-mail. Enviamos um link de acesso. Só entra quem já foi cadastrado na loja.</p>
+    <p class="sobre">Atendimento WhatsApp</p>
+    <h2>A IA sugere, você decide o que mandar.</h2>
+    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado na loja.</p>
     <form id="form-login">
       <label for="email">E-mail</label>
       <input id="email" type="email" required autocomplete="email">
       <button type="submit" class="btn">Enviar link de acesso</button>
     </form>
     <p id="login-msg" class="msg" role="status"></p>
+    <p class="rodape-login">Acesso restrito à equipe das lojas</p>
   </section>
 
   <section id="tela-negada" class="cartao" hidden>
@@ -70,7 +73,8 @@
       <div id="chat-vazio" class="vazio">Escolha uma conversa à esquerda.</div>
       <div id="chat" hidden>
         <div class="chat-topo">
-          <div>
+          <button id="btn-lista" class="btn-link voltar" type="button" aria-label="Voltar para as conversas">← Conversas</button>
+          <div class="chat-quem">
             <h2 id="chat-nome"></h2>
             <p id="chat-sub" class="nota"></p>
           </div>
@@ -125,6 +129,6 @@
     <aside id="ficha" class="atd-ficha" aria-label="Cliente" hidden></aside>
   </main>
 
-  <script type="module" src="atendimento.js"></script>
+  <script type="module" src="atendimento.js?v=20261221"></script>
 </body>
 </html>

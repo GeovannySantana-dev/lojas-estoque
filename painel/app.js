@@ -1,6 +1,6 @@
 // Painel dos gestores. Sem build: abre direto no navegador.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarDemo } from './dados-demo.js?v=20261217';
+import { criarDemo } from './dados-demo.js?v=20261221';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -39,7 +39,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarSupabase } = await import('./dados-supabase.js?v=20261217');
+    const { criarSupabase } = await import('./dados-supabase.js?v=20261221');
     fonte = criarSupabase(config);
   } else {
     fonte = criarDemo();
@@ -58,6 +58,7 @@ async function iniciar() {
   [lojas, parametros, despesas] = await Promise.all([fonte.lojas(), fonte.parametros(), fonte.despesas()]);
   $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   $('#painel').hidden = false;
+  $('#cabeca').hidden = false;
   ligarEventos();
   trocarAba('resumo');
   atualizarPendentes();
@@ -101,8 +102,28 @@ function trocarAba(aba) {
   desenhar();
 }
 
+const TITULOS = {
+  resumo: 'Como estão as lojas', estoque: 'O que tem na prateleira', lucro: 'Quanto cada modelo rende',
+  margem: 'Margem de cada produto', conferencia: 'O saldo bateu?', compras: 'Compras e custos de chegada', importacoes: 'Leituras do PDV',
+};
+
+// No celular as tabelas viram cartões: cada célula leva o nome da sua coluna.
+function rotularTabelas(el) {
+  $$('table', el).forEach((t) => {
+    const nomes = $$('thead th', t).map((th) => th.textContent.trim());
+    $$('tbody tr', t).forEach((tr) => {
+      let col = 0;
+      [...tr.children].forEach((td) => {
+        if (!td.hasAttribute('colspan')) td.dataset.rotulo = nomes[col] ?? '';
+        col += Number(td.getAttribute('colspan') || 1);
+      });
+    });
+  });
+}
+
 async function desenhar() {
   const alvo = $(`#aba-${abaAtual}`);
+  $('#cabeca h1').textContent = TITULOS[abaAtual];
   try {
     if (abaAtual === 'resumo') await desenharResumo(alvo);
     if (abaAtual === 'estoque') await desenharEstoque(alvo);
@@ -111,6 +132,7 @@ async function desenhar() {
     if (abaAtual === 'conferencia') await desenharConferencia(alvo);
     if (abaAtual === 'compras') await desenharCompras(alvo);
     if (abaAtual === 'importacoes') await desenharImportacoes(alvo);
+    rotularTabelas(alvo);
   } catch (e) {
     alvo.innerHTML = `<div class="erro">Erro ao ler o banco: ${esc(e.message)}</div>`;
   }
@@ -172,7 +194,7 @@ async function desenharResumo(alvo) {
       ${bloco('Receita', reais0(receita), `${dias} dias`)}
       ${bloco('Lucro bruto', reais0(bruto), `receita − custo de chegada`)}
       ${bloco('Margem bruta', pct(receita ? bruto / receita : null), '')}
-      ${bloco('Lucro real', reais0(real), faltaDespesa ? 'falta cadastrar as despesas de alguma loja' : `${pct(receita ? real / receita : null)} da receita, depois de impostos, cartão, ICMS/frete e despesas fixas`)}
+      ${bloco('Lucro real', reais0(real), faltaDespesa ? 'falta cadastrar as despesas de alguma loja' : `${pct(receita ? real / receita : null)} da receita, depois de impostos, cartão, ICMS/frete e despesas fixas`, { destaque: true })}
     </div>
     ${semCusto ? `<p class="erro">${fmtN.format(semCusto)} ${semCusto === 1 ? 'item vendido está' : 'itens vendidos estão'} sem custo de chegada (peça sem compra registrada). O lucro desses itens aparece igual à receita: confira as compras.</p>` : ''}
     <div class="painel-caixa">
@@ -183,6 +205,17 @@ async function desenharResumo(alvo) {
       <div id="grafico-wrap"></div>
       <div id="tabela-dias" hidden></div>
     </div>
+    <div class="duas">
+      <div class="painel-caixa" id="g-receita-loja">
+        <h3>Receita por loja</h3>
+        ${barrasH(porLoja, { valor: (l) => l.receita, nome: (l) => l.nome, rotulo: (l) => reais0(l.receita), aria: 'Receita por loja' })}
+      </div>
+      <div class="painel-caixa" id="g-real-loja">
+        <h3>Lucro real por loja</h3>
+        ${barrasH(porLoja.filter((l) => l.real != null), { valor: (l) => l.real, nome: (l) => l.nome,
+          rotulo: (l) => `${reais0(l.real)}<small>${pct(l.receita ? l.real / l.receita : null)} da receita</small>`, aria: 'Lucro real por loja' })}
+      </div>
+    </div>
     <div class="painel-caixa">
       <h3>Por loja</h3>
       <div class="tabela-wrap"><table>
@@ -191,7 +224,7 @@ async function desenharResumo(alvo) {
           <td class="n">${reais0(l.despesas)}</td><td class="n">${l.real != null && l.real < 0 ? `<span class="baixa">${reais0(l.real)}</span>` : reais0(l.real)}</td>
           <td class="n">${pct(l.receita && l.real != null ? l.real / l.receita : null)}</td></tr>`).join('')}</tbody>
       </table></div>
-      <p class="nota">Despesas = impostos e cartão sobre a venda, ICMS e frete sobre o custo, e a parte das despesas fixas (aluguel, salários…) dos dias do período. Origem dos valores: ${esc(despesas[0]?.referencia ?? 'não cadastrada')}.</p>
+      ${explica(`Despesas = impostos e cartão sobre a venda, ICMS e frete sobre o custo, e a parte das despesas fixas (aluguel, salários…) dos dias do período. Origem dos valores: ${esc(despesas[0]?.referencia ?? 'não cadastrada')}.`)}
     </div>
     <div class="blocos">
       ${bloco('Peças em estoque', fmtN.format(pecas), estoque[0] ? `saldo do PDV em ${dataBR(estoque[0].saldo_em)}` : 'sem saldo importado')}
@@ -200,6 +233,13 @@ async function desenharResumo(alvo) {
     </div>`;
 
   graficoBarras($('#grafico-wrap'), serie);
+  const dicaLoja = (l) => `<b>${esc(l.nome)}</b>
+    <div class="l"><span>Receita</span><span>${reais0(l.receita)}</span></div>
+    <div class="l"><span>Lucro bruto</span><span>${reais0(l.lucro)}</span></div>
+    <div class="l"><span>Despesas</span><span>${reais0(l.despesas)}</span></div>
+    <div class="l"><span>Lucro real</span><span>${reais0(l.real)}</span></div>`;
+  ligarDicaH($('#g-receita-loja'), porLoja, dicaLoja);
+  ligarDicaH($('#g-real-loja'), porLoja.filter((l) => l.real != null), dicaLoja);
   $('#tabela-dias').innerHTML = `<div class="tabela-wrap"><table>
     <thead><tr><th>Dia</th><th class="n">Receita</th><th class="n">Custo</th><th class="n">Lucro bruto</th><th class="n">Margem</th></tr></thead>
     <tbody>${serie.slice().reverse().map((d) => `<tr><td>${dataBR(d.dia)}</td><td class="n">${reais(d.receita)}</td><td class="n">${reais(d.custo)}</td><td class="n">${reais(d.lucro)}</td><td class="n">${pct(d.receita ? d.lucro / d.receita : null)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -210,24 +250,56 @@ async function desenharResumo(alvo) {
   });
 }
 
-function bloco(rotulo, valor, det) {
-  return `<div class="bloco"><div class="rotulo">${esc(rotulo)}</div><div class="valor">${valor}</div>${det ? `<div class="det">${esc(det)}</div>` : ''}</div>`;
+function bloco(rotulo, valor, det, { destaque = false, neg = false } = {}) {
+  return `<div class="bloco${destaque ? ' destaque' : ''}"><div class="rotulo">${esc(rotulo)}</div><div class="valor${neg ? ' neg' : ''}">${valor}</div>${det ? `<div class="det">${esc(det)}</div>` : ''}</div>`;
+}
+const explica = (texto) => `<details class="explica"><summary>Como é calculado</summary><p>${texto}</p></details>`;
+
+// Barras deitadas (uma série, sem legenda): nome | barra a partir do zero | valor.
+function barrasH(itens, { valor, nome, rotulo, aria }) {
+  if (!itens.length) return '<div class="vazio">Sem dados no período.</div>';
+  const vs = itens.map(valor);
+  const max = Math.max(0, ...vs); const min = Math.min(0, ...vs);
+  const faixa = (max - min) || 1;
+  const zero = (-min / faixa) * 100;
+  return `<div class="barras-h" role="list" aria-label="${esc(aria)}">${itens.map((it, i) => {
+    const v = vs[i]; const larg = (Math.abs(v) / faixa) * 100;
+    const esq = v >= 0 ? zero : zero - larg;
+    return `<div class="bh" role="listitem" data-i="${i}">
+      <span class="bh-nome" title="${esc(nome(it))}">${esc(nome(it))}</span>
+      <span class="bh-trilha">${min < 0 ? `<span class="bh-zero" style="left:${zero}%"></span>` : ''}<span class="bh-barra${v < 0 ? ' neg' : ''}" style="left:${esq}%;width:${larg}%"></span></span>
+      <span class="bh-valor">${rotulo(it)}</span></div>`;
+  }).join('')}</div>`;
+}
+function ligarDicaH(wrap, itens, dica) {
+  const el = $('#dica');
+  $$('.bh', wrap).forEach((b) => {
+    const mostrar = (ev) => {
+      el.innerHTML = dica(itens[Number(b.dataset.i)]); el.hidden = false;
+      el.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - el.offsetWidth - 8)}px`;
+      el.style.top = `${ev.clientY + 14}px`;
+    };
+    b.addEventListener('pointermove', mostrar);
+    b.addEventListener('pointerdown', mostrar);
+    b.addEventListener('pointerleave', () => { el.hidden = true; });
+  });
 }
 
-// Barras de uma série só (sem legenda); dica ao passar o mouse.
-function graficoBarras(wrap, serie) {
+// Colunas de uma série só (sem legenda); dica ao passar o mouse ou tocar.
+function graficoBarras(wrap, serie, { valor = (d) => d.lucro, dica = dicaDia, aria = 'Lucro bruto por dia', moeda = true } = {}) {
+  serie = serie.map((d) => ({ ...d, v: valor(d) }));
   const L = Math.max(wrap.clientWidth || 600, 320);
   const A = 240;
   const m = { e: 64, d: 8, t: 10, b: 24 };
   const w = L - m.e - m.d; const h = A - m.t - m.b;
-  const max = Math.max(0, ...serie.map((d) => d.lucro));
-  const min = Math.min(0, ...serie.map((d) => d.lucro));
+  const max = Math.max(0, ...serie.map((d) => d.v));
+  const min = Math.min(0, ...serie.map((d) => d.v));
   const passo = passoBonito((max - min) / 4 || 1);
   const topo = Math.ceil(max / passo) * passo || passo;
   const base = Math.floor(min / passo) * passo;
   const y = (v) => m.t + h - ((v - base) / (topo - base)) * h;
   const largura = w / serie.length;
-  const bw = Math.max(2, largura - 2);              // 2px de respiro entre barras
+  const bw = Math.min(44, Math.max(2, largura - 2)); // 2px de respiro entre barras; poucas colunas não viram blocos
   const r = Math.min(4, bw / 2);
   const marcas = [];
   for (let v = base; v <= topo + 1e-9; v += passo) marcas.push(v);
@@ -235,40 +307,46 @@ function graficoBarras(wrap, serie) {
 
   const barras = serie.map((d, i) => {
     const x = m.e + i * largura + (largura - bw) / 2;
-    const y0 = y(0); const y1 = y(d.lucro);
-    if (d.lucro === 0) return '';
-    if (d.lucro > 0) {
+    const y0 = y(0); const y1 = y(d.v);
+    if (d.v === 0) return '';
+    if (d.v > 0) {
       const alt = y0 - y1; const rr = Math.min(r, alt);
       return `<path class="barra" data-i="${i}" d="M${x},${y0} V${y1 + rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 + rr} V${y0} Z"/>`;
     }
     const alt = y1 - y0; const rr = Math.min(r, alt);
-    return `<path class="barra" data-i="${i}" d="M${x},${y0} V${y1 - rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 - rr} V${y0} Z"/>`;
+    return `<path class="barra neg" data-i="${i}" d="M${x},${y0} V${y1 - rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 - rr} V${y0} Z"/>`;
   }).join('');
 
-  wrap.innerHTML = `<svg class="grafico" viewBox="0 0 ${L} ${A}" role="img" aria-label="Lucro bruto por dia">
+  wrap.innerHTML = `<svg class="grafico" viewBox="0 0 ${L} ${A}" role="img" aria-label="${esc(aria)}">
     ${marcas.map((v) => `<line class="${v === 0 ? 'linha-zero' : 'linha-grade'}" x1="${m.e}" x2="${L - m.d}" y1="${y(v)}" y2="${y(v)}"/>
-      <text class="eixo" x="${m.e - 8}" y="${y(v) + 4}" text-anchor="end">${compacto(v)}</text>`).join('')}
+      <text class="eixo" x="${m.e - 8}" y="${y(v) + 4}" text-anchor="end">${moeda ? compacto(v) : fmtN.format(v)}</text>`).join('')}
     ${serie.map((d, i) => (i % cadaRotulo === 0 ? `<text class="eixo" x="${m.e + i * largura + largura / 2}" y="${A - 6}" text-anchor="middle">${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</text>` : '')).join('')}
     ${barras}
     ${serie.map((d, i) => `<rect class="alvo" data-i="${i}" x="${m.e + i * largura}" y="${m.t}" width="${largura}" height="${h}"/>`).join('')}
   </svg>`;
 
-  const dica = $('#dica');
+  const el = $('#dica');
   $$('.alvo', wrap).forEach((alvo) => {
-    alvo.addEventListener('mousemove', (ev) => {
+    const mostrar = (ev) => {
       const d = serie[Number(alvo.dataset.i)];
       $$('.barra', wrap).forEach((b) => b.classList.toggle('ativa', b.dataset.i === alvo.dataset.i));
-      dica.innerHTML = `<b>${dataBR(d.dia)}</b>
-        <div class="l"><span>Receita</span><span>${reais(d.receita)}</span></div>
-        <div class="l"><span>Custo</span><span>${reais(d.custo)}</span></div>
-        <div class="l"><span>Lucro bruto</span><span>${reais(d.lucro)}</span></div>
-        <div class="l"><span>Margem</span><span>${pct(d.receita ? d.lucro / d.receita : null)}</span></div>`;
-      dica.hidden = false;
-      const x = Math.min(ev.clientX + 14, window.innerWidth - dica.offsetWidth - 8);
-      dica.style.left = `${x}px`; dica.style.top = `${ev.clientY + 14}px`;
-    });
-    alvo.addEventListener('mouseleave', () => { dica.hidden = true; $$('.barra', wrap).forEach((b) => b.classList.remove('ativa')); });
+      el.innerHTML = dica(d);
+      el.hidden = false;
+      const x = Math.min(ev.clientX + 14, window.innerWidth - el.offsetWidth - 8);
+      el.style.left = `${x}px`; el.style.top = `${ev.clientY + 14}px`;
+    };
+    alvo.addEventListener('pointermove', mostrar);
+    alvo.addEventListener('pointerdown', mostrar);
+    alvo.addEventListener('pointerleave', () => { el.hidden = true; $$('.barra', wrap).forEach((b) => b.classList.remove('ativa')); });
   });
+}
+
+function dicaDia(d) {
+  return `<b>${dataBR(d.dia)}</b>
+    <div class="l"><span>Receita</span><span>${reais(d.receita)}</span></div>
+    <div class="l"><span>Custo</span><span>${reais(d.custo)}</span></div>
+    <div class="l"><span>Lucro bruto</span><span>${reais(d.lucro)}</span></div>
+    <div class="l"><span>Margem</span><span>${pct(d.receita ? d.lucro / d.receita : null)}</span></div>`;
 }
 
 function passoBonito(bruto) {
@@ -312,6 +390,11 @@ async function desenharEstoque(alvo) {
   });
   let lista = [...grupos.values()].map((g) => ({ ...g, cobertura: g.v30 > 0 ? Math.round(g.saldo / (g.v30 / 30)) : null }));
   lista.forEach((g) => { g.sit = situacao(g); });
+  const NOME_SIT = { parado: '● Parado', acabando: '▲ Acabando', excesso: '◆ Excesso', ok: '✓ Normal', zerado: 'Zerado' };
+  const porSit = ['ok', 'acabando', 'excesso', 'parado'].map((k) => {
+    const gs = lista.filter((g) => g.sit.chave === k);
+    return { k, nome: NOME_SIT[k], produtos: gs.length, pecas: gs.reduce((t, g) => t + g.saldo, 0), custo: gs.reduce((t, g) => t + g.valorCusto, 0) };
+  }).filter((d) => d.produtos);
   const filtro = $('#f-situacao').value;
   if (filtro) lista = lista.filter((g) => g.sit.chave === filtro);
   lista.sort((a, b) => b.valorCusto - a.valorCusto);
@@ -323,8 +406,15 @@ async function desenharEstoque(alvo) {
       ${bloco('Valor a custo', reais0(lista.reduce((t, g) => t + g.valorCusto, 0)), '')}
       ${bloco('Parado há 60+ dias', reais0(parados.reduce((t, g) => t + g.valorCusto, 0)), `${parados.length} ${parados.length === 1 ? 'produto' : 'produtos'}, a custo`)}
     </div>
+    <div class="painel-caixa" id="g-sit">
+      <h3>Dinheiro parado na prateleira</h3>
+      <p class="nota">Valor a custo do estoque em cada situação.</p>
+      ${barrasH(porSit, { valor: (d) => d.custo, nome: (d) => d.nome, rotulo: (d) => `${reais0(d.custo)}<small>${fmtN.format(d.pecas)} peças</small>`, aria: 'Valor a custo por situação' })}
+    </div>
     <div class="painel-caixa">
-      <p class="nota">Saldo vem do PDV (última foto diária). Clique numa linha para ver tamanhos e cores. Cobertura = quantos dias o saldo dura no ritmo de venda dos últimos 30 dias.</p>
+      <h3>Produto a produto</h3>
+      <p class="nota">Toque numa linha para ver tamanhos e cores.</p>
+      ${explica('Saldo vem do PDV (última foto diária). Cobertura = quantos dias o saldo dura no ritmo de venda dos últimos 30 dias. Parado = 60 dias ou mais sem venda; acabando = menos de 15 dias de cobertura; excesso = mais de 120 dias.')}
       ${lista.length ? `<div class="tabela-wrap"><table>
         <thead><tr><th>Produto</th><th>Marca</th><th>Loja</th><th class="n">Saldo</th><th class="n">Vendidas 30d</th><th class="n">Cobertura</th><th>Última venda</th><th class="n">Valor a custo</th><th>Situação</th></tr></thead>
         <tbody>${lista.map((g) => `
@@ -340,6 +430,10 @@ async function desenharEstoque(alvo) {
             <td>${dataBR(s.ultima_venda)}</td><td class="n">${reais0(num(s.valor_custo))}</td><td></td></tr>`).join('') : ''}`).join('')}
         </tbody></table></div>` : '<div class="vazio">Nenhum produto com esse filtro. Sem saldo importado do PDV ainda?</div>'}
     </div>`;
+  ligarDicaH($('#g-sit'), porSit, (d) => `<b>${d.nome}</b>
+    <div class="l"><span>Valor a custo</span><span>${reais0(d.custo)}</span></div>
+    <div class="l"><span>Peças</span><span>${fmtN.format(d.pecas)}</span></div>
+    <div class="l"><span>Produtos por loja</span><span>${fmtN.format(d.produtos)}</span></div>`);
   $$('tr.grupo', alvo).forEach((tr) => {
     const alternar = () => { abertos.has(tr.dataset.k) ? abertos.delete(tr.dataset.k) : abertos.add(tr.dataset.k); desenhar(); };
     tr.addEventListener('click', alternar);
@@ -348,6 +442,7 @@ async function desenharEstoque(alvo) {
 }
 
 // ---------- Lucro por produto ----------
+const NOME_DIAG = { estrela: '★ Estrela', volume: '↻ Volume', nicho: '◆ Nicho', rever: '▲ Rever', prejuizo: '✕ Prejuízo', sem: 'Sem custo' };
 const SIGNIFICADO = {
   estrela: 'Vende bem e rende bem: não deixe faltar.',
   volume: 'Rende pouco, mas vende muito: paga as contas pelo volume.',
@@ -400,14 +495,27 @@ async function desenharLucro(alvo) {
     return { k, nome: gs[0]?.diag.html ?? diagnostico(k === 'sem' ? null : -1, 0).html, modelos: gs.length, receita: gs.reduce((t, g) => t + g.receita, 0) };
   }).filter((d) => d.modelos);
   const prejuizo = porDiag.find((d) => d.k === 'prejuizo');
+  const piores = lista.slice(0, 8).filter((g) => g.real < 0);
 
   alvo.innerHTML = `
     <div class="blocos">
       ${bloco('Receita', reais0(receita), `${dias} dias, ${fmtN.format(lista.length)} modelos`)}
-      ${bloco('Lucro real', reais0(real), `${pct(receita ? real / receita : null)} da receita`)}
+      ${bloco('Lucro real', reais0(real), `${pct(receita ? real / receita : null)} da receita`, { destaque: true })}
       ${bloco('Vendido em prejuízo', reais0(prejuizo?.receita ?? 0), `${pct(receita ? (prejuizo?.receita ?? 0) / receita : null)} da receita, ${fmtN.format(prejuizo?.modelos ?? 0)} modelos`)}
     </div>
     ${lojasSemDespesa.size ? `<p class="erro">Sem despesas cadastradas, fora da conta: ${esc([...lojasSemDespesa].join(', '))}.</p>` : ''}
+    <div class="duas">
+      <div class="painel-caixa" id="g-diag">
+        <h3>Onde está a receita</h3>
+        <p class="nota">Receita do período por diagnóstico do modelo.</p>
+        ${barrasH(porDiag, { valor: (d) => d.receita, nome: (d) => NOME_DIAG[d.k], rotulo: (d) => `${reais0(d.receita)}<small>${fmtN.format(d.modelos)} modelos</small>`, aria: 'Receita por diagnóstico' })}
+      </div>
+      <div class="painel-caixa" id="g-perdem">
+        <h3>Os que mais perderam</h3>
+        <p class="nota">Lucro real dos 8 modelos com o pior resultado.</p>
+        ${barrasH(piores, { valor: (g) => g.real, nome: (g) => g.descricao, rotulo: (g) => reais0(g.real), aria: 'Modelos que mais perderam' })}
+      </div>
+    </div>
     <div class="painel-caixa">
       <h3>Diagnóstico</h3>
       <div class="tabela-wrap"><table>
@@ -417,7 +525,9 @@ async function desenharLucro(alvo) {
       </table></div>
     </div>
     <div class="painel-caixa">
-      <p class="nota">Lucro real = venda − impostos e cartão − custo da peça com ICMS e frete − a parte das despesas fixas da loja (% do faturamento). Custo = o da peça no dia da venda. Giro alto a partir de ${fmtN.format(parametros.giro_alto_mes ?? 1)} peça por mês; lucro bom a partir de ${fmtN.format(parametros.lucro_bom_pct ?? 15)}%. Os que mais perdem primeiro. Aqui as despesas fixas entram como % do faturamento previsto do ano (como na planilha); no Resumo entram em reais por dia, por isso o total pode ser diferente.</p>
+      <h3>Modelo a modelo</h3>
+      <p class="nota">Os que mais perdem primeiro.</p>
+      ${explica(`Lucro real = venda − impostos e cartão − custo da peça com ICMS e frete − a parte das despesas fixas da loja (% do faturamento). Custo = o da peça no dia da venda. Giro alto a partir de ${fmtN.format(parametros.giro_alto_mes ?? 1)} peça por mês; lucro bom a partir de ${fmtN.format(parametros.lucro_bom_pct ?? 15)}%. Aqui as despesas fixas entram como % do faturamento previsto do ano (como na planilha); no Resumo entram em reais por dia, por isso o total pode ser diferente.`)}
       ${lista.length ? `<div class="tabela-wrap"><table>
         <thead><tr><th>Produto</th><th class="n">Peças</th><th class="n">Preço médio</th><th class="n">Custo/peça</th><th class="n">Lucro real</th><th class="n">% real</th><th class="n">Peças/mês</th><th>Diagnóstico</th></tr></thead>
         <tbody>${lista.map((g) => `<tr>
@@ -427,6 +537,15 @@ async function desenharLucro(alvo) {
           <td class="n">${pct(g.lucro)}</td><td class="n">${g.giro.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}</td><td>${g.diag.html}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma venda no período.</div>'}
     </div>`;
+  ligarDicaH($('#g-diag'), porDiag, (d) => `<b>${NOME_DIAG[d.k]}</b>
+    <div class="l"><span>Receita</span><span>${reais0(d.receita)}</span></div>
+    <div class="l"><span>% da receita</span><span>${pct(receita ? d.receita / receita : null)}</span></div>
+    <div class="l"><span>Modelos</span><span>${fmtN.format(d.modelos)}</span></div>`);
+  ligarDicaH($('#g-perdem'), piores, (g) => `<b>${esc(g.descricao)}</b>
+    <div class="l"><span>Peças</span><span>${fmtN.format(g.pecas)}</span></div>
+    <div class="l"><span>Preço médio</span><span>${reais(g.preco)}</span></div>
+    <div class="l"><span>Custo/peça</span><span>${g.semCusto ? '—' : reais(g.custoPeca)}</span></div>
+    <div class="l"><span>Lucro real</span><span>${reais(g.real)}</span></div>`);
 }
 
 // ---------- Margem por produto ----------
@@ -604,6 +723,8 @@ async function desenharConferencia(alvo) {
     </div>
     <div class="painel-caixa">
       <h3>Dia a dia</h3>
+      <p class="nota">Peças que não bateram em cada conferência${lojaFiltro() ? '' : ', somando as lojas'}.</p>
+      <div id="g-conf"></div>
       <div class="tabela-wrap"><table>
         <thead><tr><th>Dia</th><th>Loja</th><th class="n">Peças que não bateram</th><th class="n">Entraram sem compra</th><th class="n">Saíram sem venda</th><th class="n">Peças negativas</th></tr></thead>
         <tbody>${resumo.slice().sort((x, y) => y.data.localeCompare(x.data) || num(x.loja_id) - num(y.loja_id)).map((d) => `<tr><td>${dataBR(d.data)}</td><td>${esc(nomeLoja(d.loja_id))}</td>
@@ -619,6 +740,21 @@ async function desenharConferencia(alvo) {
           <td>${esc(nomeLoja(r.loja_id))}</td><td class="n">${fmtN.format(num(r.quantidade))}</td></tr>`).join('')}</tbody></table></div>`
       : `<div class="vazio">${b ? 'Nenhuma peça com essa busca.' : '✓ Nenhum saldo negativo.'}</div>`}
     </div>`;
+
+  const porData = new Map();
+  resumo.forEach((d) => {
+    const x = porData.get(d.data) || { dia: d.data, dif: 0, entrou: 0, saiu: 0 };
+    x.dif += num(d.pecas_com_diferenca); x.entrou += num(d.entraram_sem_compra_lida); x.saiu += num(d.sairam_sem_venda);
+    porData.set(d.data, x);
+  });
+  const serieConf = [...porData.values()].sort((x, y) => x.dia.localeCompare(y.dia));
+  if (serieConf.length > 1) {
+    graficoBarras($('#g-conf'), serieConf, { valor: (d) => d.dif, moeda: false, aria: 'Peças que não bateram por dia',
+      dica: (d) => `<b>${dataBR(d.dia)}</b>
+        <div class="l"><span>Não bateram</span><span>${fmtN.format(d.dif)}</span></div>
+        <div class="l"><span>Entraram sem compra</span><span>${fmtN.format(d.entrou)}</span></div>
+        <div class="l"><span>Saíram sem venda</span><span>${fmtN.format(d.saiu)}</span></div>` });
+  }
 }
 
 // ---------- Importações ----------

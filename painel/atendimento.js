@@ -91,6 +91,8 @@ function ligarEventos() {
     const b = ev.target.closest('button[data-id]');
     if (b) abrir(Number(b.dataset.id));
   });
+  // No celular a lista e a conversa se revezam na tela.
+  $('#btn-lista').addEventListener('click', () => { $('#atendimento').classList.remove('com-chat'); window.scrollTo(0, 0); });
   $('#chat-status').addEventListener('change', async (ev) => {
     try {
       await fonte.mudarStatus(atual.id, ev.target.value);
@@ -330,6 +332,7 @@ async function abrir(id) {
   $('#texto').value = '';
   $('#chat-vazio').hidden = true;
   $('#chat').hidden = false;
+  $('#atendimento').classList.add('com-chat');
   $('#chat-nome').textContent = nomeDe(atual);
   $('#chat-sub').textContent = [final4(atual.contato?.wa_id), nomeLoja(atual.loja_id)].filter(Boolean).join(' · ');
   $('#chat-status').value = atual.status;

@@ -1,86 +1,118 @@
 /* Tela das vendedoras: lista | conversa | ficha da cliente. Usa as variáveis de style.css. */
 .atd {
-  display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 0;
-  max-width: 1400px; margin: 0 auto; padding: 0; height: calc(100vh - 76px);
+  display: grid; grid-template-columns: 320px minmax(0, 1fr) 280px; gap: 0;
+  max-width: 1440px; margin: 0 auto; padding: 0; height: calc(100vh - 63px);
+  background: var(--superficie); border-left: 1px solid var(--borda); border-right: 1px solid var(--borda);
 }
 .atd-lista, .atd-ficha { background: var(--superficie); overflow-y: auto; }
 .atd-lista { border-right: 1px solid var(--borda); }
-.atd-ficha { border-left: 1px solid var(--borda); padding: 16px; font-size: 14px; }
-.atd-lista-topo { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--borda); position: sticky; top: 0; background: var(--superficie); }
+.atd-ficha { border-left: 1px solid var(--borda); padding: 20px; font-size: 14px; }
+.atd-lista-topo {
+  display: grid; gap: 8px; padding: 14px; border-bottom: 1px solid var(--borda);
+  position: sticky; top: 0; background: var(--superficie); z-index: 1;
+}
 
-.lista-conversas { list-style: none; margin: 0; padding: 0; }
+.lista-conversas { list-style: none; margin: 0; padding: 6px; }
 .lista-conversas button {
   display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left;
-  background: none; border: 0; border-bottom: 1px solid var(--borda); padding: 10px 12px; cursor: pointer;
+  background: none; border: 0; border-radius: 10px; padding: 11px 12px; cursor: pointer; margin-bottom: 2px;
 }
-.lista-conversas button:hover { background: color-mix(in srgb, var(--destaque) 5%, transparent); }
-.lista-conversas button[aria-current="true"] { background: color-mix(in srgb, var(--destaque) 10%, transparent); }
+.lista-conversas button:hover { background: var(--superficie-2); }
+.lista-conversas button[aria-current="true"] { background: var(--marca-suave); box-shadow: inset 3px 0 0 var(--marca); }
 .lista-conversas .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lista-conversas .hora { font-size: 12px; color: var(--texto-2); }
 .lista-conversas .previa { font-size: 13px; color: var(--texto-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lista-conversas .linha2 { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; min-width: 0; }
 .lista-conversas .linha2 .previa { flex: 1; }
-.nao-lidas { background: var(--destaque); color: #fff; border-radius: 99px; font-size: 12px; font-weight: 600; padding: 0 7px; }
+.nao-lidas { background: var(--botao); color: var(--botao-texto); border-radius: 99px; font-size: 12px; font-weight: 600; padding: 0 7px; }
 
-.atd-chat { display: flex; flex-direction: column; min-height: 0; }
+.atd-chat { display: flex; flex-direction: column; min-height: 0; background: var(--fundo); }
 #chat { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.chat-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--borda); background: var(--superficie); }
-.chat-topo h2 { margin: 0; }
-.chat-status { display: grid; gap: 2px; font-size: 12px; color: var(--texto-2); }
+.chat-topo {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 20px; border-bottom: 1px solid var(--borda); background: var(--superficie);
+}
+.chat-topo h2 { margin: 0; font-size: 21px; }
+.chat-quem { flex: 1; min-width: 0; }
+.voltar { display: none; white-space: nowrap; }
+.chat-status { display: grid; gap: 2px; font-size: 12px; font-weight: 600; color: var(--texto-2); }
 
-.mensagens { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
-.msg-balao { max-width: 72%; padding: 7px 11px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; }
+.mensagens { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 6px; }
+.msg-balao {
+  max-width: 72%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word;
+  box-shadow: 0 1px 1px rgba(52, 53, 47, .06);
+}
 .msg-balao .meta { display: block; font-size: 11px; color: var(--texto-2); margin-top: 2px; text-align: right; }
-.msg-balao.entrada { align-self: flex-start; background: var(--superficie); border: 1px solid var(--borda); }
-.msg-balao.saida { align-self: flex-end; background: color-mix(in srgb, var(--destaque) 14%, var(--superficie)); }
-.msg-balao .situacao.lida { color: var(--destaque-texto); }
+.msg-balao.entrada { align-self: flex-start; background: var(--superficie); border: 1px solid var(--borda); border-bottom-left-radius: 4px; }
+.msg-balao.saida { align-self: flex-end; background: var(--marca-suave); border-bottom-right-radius: 4px; }
+.msg-balao .situacao.lida { color: var(--marca-texto); font-weight: 600; }
 .msg-balao.falhou { border: 1px solid var(--critico); }
 .msg-balao .falha { display: block; font-size: 12px; color: var(--critico); margin-top: 4px; }
-.aviso-modelo { margin-top: 12px; padding: 12px; border: 1px solid var(--borda); border-radius: 8px; }
-.aviso-modelo h3 { margin: 0 0 4px; font-size: 15px; }
+.dia-sep {
+  align-self: center; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--texto-2); padding: 3px 10px; margin: 8px 0; background: var(--superficie); border-radius: 99px;
+}
+
+.aviso-modelo { margin-top: 4px; padding: 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--fundo); }
+.aviso-modelo h3 { margin: 0 0 4px; font-size: 17px; }
 .aviso-modelo select, .modelo-campos input { width: 100%; box-sizing: border-box; margin: 2px 0 6px; }
 .modelo-campos label { display: block; font-size: 13px; }
 .previa-modelo { max-width: none; margin: 4px 0 8px; white-space: pre-wrap; }
-.avisos-gestor { max-width: 860px; margin: 16px auto; }
+
+.avisos-gestor { max-width: 860px; margin: 24px auto; }
 .avisos-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .avisos-topo h2 { margin: 0; }
-.lista-avisos { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
-.lista-avisos li { border: 1px solid var(--borda); border-radius: 8px; padding: 12px; }
+.lista-avisos { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; }
+.lista-avisos li { border: 1px solid var(--borda); border-radius: 12px; padding: 14px; background: var(--fundo); }
 .lista-avisos .cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lista-avisos .cab strong { font-size: 15px; }
 .lista-avisos code { font-size: 12px; }
 .lista-avisos .cab button { margin-left: auto; }
 .lista-avisos .corpo { margin: 8px 0 4px; white-space: pre-wrap; }
-.tag.ligado { color: var(--bom); border: 1px solid var(--bom); }
-.tag.desligado { border: 1px solid var(--borda); opacity: .75; }
-.dia-sep { align-self: center; font-size: 12px; color: var(--texto-2); padding: 4px 0; }
+.tag.ligado { color: var(--bom); border: 1px solid var(--bom); background: none; }
+.tag.desligado { border: 1px solid var(--borda); opacity: .75; background: none; }
 
-.resposta { border-top: 1px solid var(--borda); background: var(--superficie); padding: 12px 16px; display: grid; gap: 8px; }
+.resposta { border-top: 1px solid var(--borda); background: var(--superficie); padding: 14px 20px; display: grid; gap: 10px; }
 .resposta-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .resposta textarea {
   width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--fundo);
-  border: 1px solid var(--borda); border-radius: 8px; padding: 8px 10px;
+  border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px;
 }
 .sugestoes { display: grid; gap: 8px; }
 .sugestoes:empty { display: none; }
-.sugestao { border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; display: grid; gap: 6px; }
+.sugestao {
+  border: 1px solid var(--borda); border-left: 3px solid var(--marca); border-radius: 12px;
+  padding: 10px 14px; display: grid; gap: 6px; background: var(--fundo);
+}
 .sugestao p { margin: 0; white-space: pre-wrap; }
 .sugestao .motivo { font-size: 12px; color: var(--texto-2); }
-.sugestao .acoes { display: flex; gap: 12px; }
-.alerta { background: var(--atencao-fundo); color: var(--atencao); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+.sugestao .acoes { display: flex; gap: 14px; }
+.alerta { background: var(--atencao-fundo); color: var(--atencao); border-radius: var(--raio-p); padding: 8px 12px; font-size: 13px; font-weight: 600; }
 .alerta.critico { background: var(--critico-fundo); color: var(--critico); }
 
 .atd-ficha h3 { margin: 0 0 4px; }
-.atd-ficha dl { margin: 12px 0; display: grid; gap: 8px; }
-.atd-ficha dt { font-size: 12px; color: var(--texto-2); }
+.atd-ficha dl { margin: 12px 0; display: grid; gap: 10px; }
+.atd-ficha dt { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--texto-2); }
 .atd-ficha dd { margin: 0; }
-.atd-ficha section + section { border-top: 1px solid var(--borda); margin-top: 12px; padding-top: 12px; }
+.atd-ficha section + section { border-top: 1px solid var(--borda); margin-top: 14px; padding-top: 14px; }
 
 @media (max-width: 1000px) {
-  .atd { grid-template-columns: 260px minmax(0, 1fr); }
+  .atd { grid-template-columns: 280px minmax(0, 1fr); }
   .atd-ficha { display: none; }
 }
-@media (max-width: 700px) {
-  .atd { grid-template-columns: 1fr; height: auto; }
-  .atd-lista { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--borda); }
+/* Celular: lista e conversa se revezam; a conversa ocupa a tela toda. */
+@media (max-width: 760px) {
+  .atd { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 100px); border: 0; }
+  .atd-lista { border-right: 0; }
+  .atd .atd-chat { display: none; }
+  .atd.com-chat .atd-lista { display: none; }
+  .atd.com-chat .atd-chat { display: flex; height: calc(100dvh - 100px); }
+  .voltar { display: inline; }
+  .chat-topo { padding: 10px 14px; flex-wrap: wrap; }
+  .chat-topo h2 { font-size: 18px; }
+  .chat-status { width: 100%; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+  .mensagens { padding: 14px; }
+  .msg-balao { max-width: 86%; }
+  .resposta { padding: 12px 14px; }
+  .resposta-acoes .btn { flex: 1; min-height: 42px; }
 }
