@@ -211,7 +211,7 @@ declare
   pmax int := coalesce((select valor from parametro where chave = 'recompra_max_dias'), 120)::int;
   n int;
 begin
-  delete from cliente_rfm;
+  delete from cliente_rfm where true;   -- chamado pela API: o Supabase recusa delete sem where
   insert into cliente_rfm (cliente_id, loja_id, primeira_compra, ultima_compra, compras, pecas, valor,
                            r, f, m, segmento, intervalo_dias, recompra_em)
   with v as (
