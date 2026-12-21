@@ -42,6 +42,7 @@ supabase/
     0009_conferencia_saldo.sql     conferência diária do saldo (foto anterior − vendas × foto do dia)
     0012_entradas_use.sql          notas de entrada da USE viram compras; margem usa compra só depois de conferida
     0013_clientes_rfm.sql          clientes das vendas, RFM diário, listas de pós-compra e recompra, registro de contato
+    0014_nome_loja_cliente.sql     nome da loja como a cliente conhece (assinatura das mensagens sugeridas)
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
@@ -307,6 +308,7 @@ Listas da aba Clientes (os números ficam em `parametro`):
   chamou para recompra nos últimos 30 dias.
 
 O painel **não envia nada**: o botão abre o WhatsApp com uma mensagem sugerida e a vendedora decide se manda.
+A mensagem assina com o nome que a cliente conhece da loja da última compra dela (`loja.nome_cliente`).
 "Já chamei" grava em `cliente_contato` (`registrar_contato`) e tira a cliente da lista; "Não quer receber"
 (`marcar_nao_contatar`) tira de todas as listas, e só um gestor desfaz. O painel lê pelas visões
 `cliente_painel` e `cliente_compra_item`, que filtram pela loja da última compra e escondem CPF e valores de

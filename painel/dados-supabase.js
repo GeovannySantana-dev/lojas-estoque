@@ -34,7 +34,7 @@ export function criarSupabase({ url, chavePublica }) {
     },
     async sair() { await sb.auth.signOut(); },
     async papel() { return checar(await sb.rpc('papel_atual')); },
-    async lojas() { return tudo('loja', 'id, nome', (q) => q.eq('ativa', true).order('id')); },
+    async lojas() { return tudo('loja', 'id, nome, nome_cliente', (q) => q.eq('ativa', true).order('id')); },
     async parametros() {
       const linhas = await tudo('parametro', 'chave, valor');
       return Object.fromEntries(linhas.map((p) => [p.chave, Number(p.valor)]));

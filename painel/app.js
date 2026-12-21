@@ -1,6 +1,6 @@
 // Painel dos gestores. Sem build: abre direto no navegador.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarDemo } from './dados-demo.js?v=20261221c';
+import { criarDemo } from './dados-demo.js?v=20261221d';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -40,7 +40,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarSupabase } = await import('./dados-supabase.js?v=20261221c');
+    const { criarSupabase } = await import('./dados-supabase.js?v=20261221d');
     fonte = criarSupabase(config);
   } else {
     fonte = criarDemo();
@@ -773,7 +773,9 @@ async function desenharConferencia(alvo) {
 // ---------- Clientes: RFM, pós-compra e recompra ----------
 // O painel NÃO envia mensagens: o botão abre o WhatsApp com o texto pronto e a vendedora decide
 // se manda. Quem pediu para não receber some das listas.
-const MARCA_LOJA = 'Vitrine';
+const MARCA_LOJA = 'Vitrine';   // assinatura quando a loja não tem nome_cliente
+// Assinatura: o nome que a cliente conhece da loja da última compra dela (loja.nome_cliente).
+const assinatura = (c) => lojas.find((l) => Number(l.id) === Number(c.loja_id))?.nome_cliente || MARCA_LOJA;
 const DDD_PADRAO = '11';             // telefone cadastrado sem DDD
 const NOMES_R = ['240+ dias', '121–240', '61–120', '31–60', 'até 30'];
 const NOMES_F = ['1', '2', '3', '4–5', '6+'];
@@ -807,11 +809,11 @@ const nomeBonito = (n) => String(n ?? '').trim().split(/\s+/).map((p) => (p.leng
 function textoPos(c, itens) {
   const pecas = itens.filter((i) => i.cliente_id === c.cliente_id && i.dia === c.ultima_compra);
   const oQue = pecas.length === 1 ? `da peça que levou (${nomeBonito(pecas[0].descricao)})` : 'das peças que levou';
-  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}. Passando para saber se você gostou ${oQue}. `
+  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${assinatura(c)}. Passando para saber se você gostou ${oQue}. `
     + 'Se precisar de outro tamanho ou de alguma ajuda, é só me chamar por aqui.';
 }
 function textoRecompra(c) {
-  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}. Chegaram novidades que combinam com você. `
+  return `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${assinatura(c)}. Chegaram novidades que combinam com você. `
     + 'Quer que eu separe algumas peças para você dar uma olhada?';
 }
 const linkWa = (c, texto) => `https://wa.me/${telefoneWa(c.telefone)}?text=${encodeURIComponent(texto)}`;
@@ -936,7 +938,7 @@ async function desenharClientes(alvo) {
           ${gestor ? `<td class="n">${reais0(num(c.valor))}</td><td>${esc(c.cpf ?? '—')}</td>` : ''}
           <td>${dataBR(c.recompra_em)}</td>
           <td>${c.nao_contatar ? `não quer receber${gestor ? ` <button class="btn-link" data-acao="voltar" data-id="${c.cliente_id}">desfazer</button>` : ''}`
-            : telefoneWa(c.telefone) ? `<a class="btn-link" href="${esc(linkWa(c, `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${MARCA_LOJA}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : 'sem telefone'}</td></tr>`).join('')}</tbody>
+            : telefoneWa(c.telefone) ? `<a class="btn-link" href="${esc(linkWa(c, `Oi, ${primeiroNome(c.nome)}! Tudo bem? Aqui é da ${assinatura(c)}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : 'sem telefone'}</td></tr>`).join('')}</tbody>
       </table></div>${lista.length > 200 ? `<p class="nota">Mostrando as 200 que compraram mais recentemente. Use a busca ou o mapa para achar as demais.</p>` : ''}`
       : `<div class="vazio">${todas.length ? 'Nenhuma cliente com esse filtro.' : 'Ainda não há clientes: elas aparecem depois que as vendas forem lidas com a ficha da cliente.'}</div>`}
     </div>`;

@@ -85,7 +85,7 @@ export function criarDemo() {
   const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
   const escolhe = (lista) => lista[Math.floor(r() * lista.length)];
 
-  const lojas = [{ id: 1, nome: 'Loja Centro (fictícia)' }, { id: 2, nome: 'Loja Shopping (fictícia)' }];
+  const lojas = [{ id: 1, nome: 'Loja Centro (fictícia)', nome_cliente: 'Loja Exemplo Centro' }, { id: 2, nome: 'Loja Shopping (fictícia)', nome_cliente: 'Loja Exemplo Shopping' }];
   const marcas = ['Marca Aurora', 'Marca Brisa', 'Marca Coral', 'Marca Duna'];
   const fornecedores = [
     { id: 1, nome: 'Confecção Exemplo Brás', uf: 'SP' },
