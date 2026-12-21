@@ -1,9 +1,13 @@
 /* Tela das vendedoras: lista | conversa | ficha da cliente. Usa as variáveis de style.css. */
+/* Ocupa a largura toda da tela; sem a ficha da cliente, a conversa fica com o espaço dela. */
 .atd {
-  display: grid; grid-template-columns: 320px minmax(0, 1fr) 280px; gap: 0;
-  max-width: 1440px; margin: 0 auto; padding: 0; height: calc(100vh - 63px);
-  background: var(--superficie); border-left: 1px solid var(--borda); border-right: 1px solid var(--borda);
+  display: grid; grid-template-columns: 340px minmax(0, 1fr) 300px; gap: 0;
+  max-width: none; margin: 0; padding: 0; height: calc(100vh - 63px);
+  background: var(--superficie);
 }
+.atd:has(> .atd-ficha[hidden]) { grid-template-columns: 340px minmax(0, 1fr); }
+.atd-lista-topo select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.atd-lista { overflow-x: hidden; }
 .atd-lista, .atd-ficha { background: var(--superficie); overflow-y: auto; }
 .atd-lista { border-right: 1px solid var(--borda); }
 .atd-ficha { border-left: 1px solid var(--borda); padding: 20px; font-size: 14px; }
@@ -97,12 +101,12 @@
 .atd-ficha section + section { border-top: 1px solid var(--borda); margin-top: 14px; padding-top: 14px; }
 
 @media (max-width: 1000px) {
-  .atd { grid-template-columns: 280px minmax(0, 1fr); }
+  .atd, .atd:has(> .atd-ficha[hidden]) { grid-template-columns: 280px minmax(0, 1fr); }
   .atd-ficha { display: none; }
 }
 /* Celular: lista e conversa se revezam; a conversa ocupa a tela toda. */
 @media (max-width: 760px) {
-  .atd { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 100px); border: 0; }
+  .atd, .atd:has(> .atd-ficha[hidden]) { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 100px); border: 0; }
   .atd-lista { border-right: 0; }
   .atd .atd-chat { display: none; }
   .atd.com-chat .atd-lista { display: none; }
