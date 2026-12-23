@@ -54,9 +54,9 @@ Deno.serve(async (req) => {
 
   // Lida com o login de quem pede: conversa de outra loja simplesmente não aparece.
   const { data: conversa } = await db.from("conversa")
-    .select("id, loja_id, ultima_msg_cliente_em, contato(wa_id, opt_out)").eq("id", conversaId).maybeSingle();
+    .select("id, loja_id, ultima_msg_cliente_em, contato(id, wa_id, opt_out)").eq("id", conversaId).maybeSingle();
   if (!conversa) return resposta({ erro: "Conversa não encontrada ou de outra loja." }, 404);
-  const contato = conversa.contato as unknown as { wa_id: string; opt_out: boolean } | null;
+  const contato = conversa.contato as unknown as { id: number; wa_id: string | null; opt_out: boolean } | null;
   if (!contato) return resposta({ erro: "Conversa sem contato." }, 409);
   if (contato.opt_out) {
     return resposta({ erro: "A cliente pediu para sair. Não dá para enviar pelo painel.", motivo: "opt_out" }, 409);
@@ -130,6 +130,16 @@ Deno.serve(async (req) => {
     .eq("loja_id", conversa.loja_id).limit(1).maybeSingle();
   if (!numero) return resposta({ erro: "Esta loja ainda não tem número cadastrado." }, 409);
 
+  // Cliente que esconde o telefone: a Meta aceita o BSUID dela nesta loja no campo "recipient".
+  let destino: Record<string, string>;
+  if (contato.wa_id) destino = { to: contato.wa_id };
+  else {
+    const { data: codigo } = await servico.from("contato_bsuid").select("bsuid")
+      .eq("loja_id", conversa.loja_id).eq("contato_id", contato.id).maybeSingle();
+    if (!codigo) return resposta({ erro: "Não há mais telefone nem código desta cliente. Responda pelo celular da loja." }, 409);
+    destino = { recipient: codigo.bsuid };
+  }
+
   if (caminhoMidia && tipoMsg) {
     const { data: assinado, error: eLink } = await servico.storage.from("pecas").createSignedUrl(caminhoMidia, 3600);
     if (eLink || !assinado?.signedUrl) return resposta({ erro: "Não deu para preparar o arquivo para envio." }, 500);
@@ -140,7 +150,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      messaging_product: "whatsapp", recipient_type: "individual", to: contato.wa_id, ...mensagemMeta,
+      messaging_product: "whatsapp", recipient_type: "individual", ...destino, ...mensagemMeta,
     }),
   });
   // deno-lint-ignore no-explicit-any

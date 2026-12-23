@@ -23,7 +23,7 @@ let seq = 100;
 const CONVERSAS = [
   { id: 1, loja_id: 1, status: 'aguardando_loja', nao_lidas: 2, contato: { id: 1, nome_perfil: 'Mariana Exemplo', wa_id: '5500000000101', opt_out: false } },
   { id: 2, loja_id: 1, status: 'aguardando_cliente', nao_lidas: 0, contato: { id: 2, nome_perfil: 'Joana Teste', wa_id: '5500000000102', opt_out: false } },
-  { id: 3, loja_id: 2, status: 'nova', nao_lidas: 1, contato: { id: 3, nome_perfil: 'Bia', wa_id: '5500000000103', opt_out: false } },
+  { id: 3, loja_id: 2, status: 'nova', nao_lidas: 1, contato: { id: 3, nome_perfil: 'Bia', wa_id: null, usuario_wa: 'bia.exemplo', opt_out: false } },
   { id: 4, loja_id: 2, status: 'venda_feita', nao_lidas: 0, contato: { id: 4, nome_perfil: 'Carla Fictícia', wa_id: '5500000000104', opt_out: false } },
   { id: 5, loja_id: 1, status: 'aguardando_loja', nao_lidas: 1, contato: { id: 5, nome_perfil: null, wa_id: '5500000000105', opt_out: true } },
 ];
@@ -182,7 +182,13 @@ const demoPapel = () => new URLSearchParams(location.search).get('papel') === 'g
 export function criarAtendimentoDemo() {
   return {
     modo: 'demo',
-    async sessao() { return { email: 'vendedora@exemplo.invalid' }; },
+    // ?demo&entrar mostra a tela de entrada; ?demo&trocar, a criação da senha.
+    async sessao() {
+      const q = new URLSearchParams(location.search);
+      return q.has('entrar') ? null : { nome: '101 · Vendedora de exemplo', trocarSenha: q.has('trocar') };
+    },
+    async entrarNumero() { throw new Error('Demonstração: a entrada não funciona aqui.'); },
+    async trocarSenha() { throw new Error('Demonstração: a troca não funciona aqui.'); },
     async entrar() {},
     async sair() {},
     // ?demo&papel=gestor mostra a tela como gestor (botão Avisos).

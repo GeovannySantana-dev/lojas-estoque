@@ -4,6 +4,7 @@
 //   configurado ou assinatura errada, recusa tudo.
 // Grava mensagens da cliente (field "messages") e cópias do que a vendedora manda
 // pelo app no modo coexistência (field "smb_message_echoes").
+// Cliente com nome de usuário pode chegar SEM telefone, só com o BSUID (from_user_id / to_user_id).
 // Publicar com verify_jwt = false (a Meta não manda JWT; quem protege é a assinatura).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -39,6 +40,7 @@ function textoDa(m: any): string | null {
     case "image": case "video": case "document":
       return m[m.type]?.caption ? `[${m.type}] ${m[m.type].caption}` : `[${m.type}]`;
     case "audio": return "[áudio]";
+    case "contacts": return "[contato]";
     case "sticker": return "[figurinha]";
     case "location": return "[localização]";
     case "reaction": return m.reaction?.emoji ? `[reação ${m.reaction.emoji}]` : "[reação]";
@@ -67,17 +69,35 @@ Deno.serve(async (req) => {
   try { corpo = JSON.parse(new TextDecoder().decode(bruto)); }
   catch { return new Response("JSON inválido", { status: 400 }); }
 
-  let gravadas = 0, repetidas = 0, ignoradas = 0, erros = 0, situacoes = 0;
+  let gravadas = 0, repetidas = 0, ignoradas = 0, erros = 0, situacoes = 0, trocas = 0;
   for (const entrada of corpo.entry ?? []) {
     for (const mudanca of entrada.changes ?? []) {
       const v = mudanca.value ?? {};
       const numeroLoja = v.metadata?.phone_number_id;
       // deno-lint-ignore no-explicit-any
-      const nomes = new Map<string, string>((v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]));
+      const contatos: any[] = v.contacts ?? [];
+      const perfilDe = (tel?: string, bsuid?: string) =>
+        contatos.find((c) => (bsuid && c.user_id === bsuid) || (tel && c.wa_id === tel))?.profile;
       // deno-lint-ignore no-explicit-any
       const itens: any[] = [];
       if (mudanca.field === "messages") {
-        for (const m of v.messages ?? []) itens.push({ cliente: m.from, nome: nomes.get(m.from), direcao: "entrada", origem: "cliente", m });
+        for (const m of v.messages ?? []) {
+          if (m.type === "system") {
+            // Aviso da Meta, não mensagem da cliente: ela trocou de número ou de BSUID.
+            const s = m.system ?? {};
+            if (s.type !== "user_changed_number" && s.type !== "user_changed_user_id") { ignoradas++; continue; }
+            const { error } = await sb.rpc("trocar_identidade", {
+              p_phone_number_id: numeroLoja, p_wa_antigo: m.from ?? null, p_bsuid_antigo: s.previous_user_id ?? null,
+              p_wa_novo: s.wa_id ?? null, p_bsuid_novo: s.user_id ?? null,
+            });
+            if (error && error.message.includes("não cadastrado")) { ignoradas++; console.warn("número não cadastrado", numeroLoja); }
+            else if (error) { erros++; console.error("trocar_identidade falhou", m.id, error.message); }
+            else trocas++;
+            continue;
+          }
+          const perfil = perfilDe(m.from, m.from_user_id);
+          itens.push({ cliente: m.from, bsuid: m.from_user_id, nome: perfil?.name, usuario: perfil?.username, direcao: "entrada", origem: "cliente", m });
+        }
         // Situação das mensagens enviadas pelo painel: enviada → entregue → lida, ou falhou.
         for (const s of v.statuses ?? []) {
           const status = SITUACAO[s.status];
@@ -92,13 +112,18 @@ Deno.serve(async (req) => {
           else situacoes++;
         }
       } else if (mudanca.field === "smb_message_echoes") {
-        for (const m of v.message_echoes ?? []) itens.push({ cliente: m.to, nome: null, direcao: "saida", origem: "app", m });
+        for (const m of v.message_echoes ?? []) itens.push({ cliente: m.to, bsuid: m.to_user_id, nome: null, usuario: perfilDe(m.to, m.to_user_id)?.username, direcao: "saida", origem: "app", m });
       }
       for (const it of itens) {
+        if (!it.cliente && !it.bsuid) {
+          // Sem nenhuma identificação não há em qual conversa guardar; reenviar não resolve.
+          ignoradas++; console.warn("mensagem sem telefone e sem BSUID", it.m.id); continue;
+        }
         const { data, error } = await sb.rpc("registrar_mensagem", {
-          p_phone_number_id: numeroLoja, p_wa_id: it.cliente, p_nome: it.nome ?? null,
+          p_phone_number_id: numeroLoja, p_wa_id: it.cliente ?? null, p_nome: it.nome ?? null,
           p_wa_message_id: it.m.id, p_direcao: it.direcao, p_origem: it.origem, p_tipo: it.m.type,
           p_texto: textoDa(it.m), p_enviada_em: new Date(Number(it.m.timestamp) * 1000).toISOString(),
+          p_bsuid: it.bsuid ?? null, p_usuario: it.usuario ?? null,
         });
         if (error && error.message.includes("não cadastrado")) {
           // Número que não é de nenhuma loja: reenviar não resolve, então só registra no log.
@@ -110,5 +135,5 @@ Deno.serve(async (req) => {
     }
   }
   // Com erro devolve 500: a Meta reenvia, e a mensagem repetida é ignorada pelo banco.
-  return Response.json({ gravadas, repetidas, ignoradas, situacoes, erros }, { status: erros ? 500 : 200 });
+  return Response.json({ gravadas, repetidas, ignoradas, situacoes, trocas, erros }, { status: erros ? 500 : 200 });
 });

@@ -5,4 +5,7 @@
 export default {
   url: 'https://SEU-PROJETO.supabase.co',
   chavePublica: 'sb_publishable_...',
+  // Opcional, só para a tela Conectar (públicos): app e configuração de login na Meta.
+  metaAppId: '',
+  metaConfigId: '',
 };

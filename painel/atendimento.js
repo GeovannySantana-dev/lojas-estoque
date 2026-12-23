@@ -1,8 +1,9 @@
 // Tela das vendedoras: conversas do WhatsApp da loja + sugestões de resposta.
 // A IA nunca envia: a vendedora copia, ajusta e manda pelo WhatsApp da loja.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarAtendimentoDemo } from './atendimento-demo.js?v=20261221d';
-import { montarGaleria } from './galeria.js?v=20261221b';
+import { mostrarEntrada } from './acesso.js?v=20261223a';
+import { criarAtendimentoDemo } from './atendimento-demo.js?v=20261223a';
+import { montarGaleria } from './galeria.js?v=20261223a';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +33,9 @@ const hora = (s) => {
   return hoje ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 };
 const final4 = (wa) => (wa ? `final ${String(wa).slice(-4)}` : '');
-const nomeDe = (c) => c.contato?.nome_perfil || `Cliente ${final4(c.contato?.wa_id)}`;
+// Quem usa nome de usuário no WhatsApp pode não mostrar o telefone para a loja.
+const idWa = (ct) => final4(ct?.wa_id) || (ct?.usuario_wa ? `@${ct.usuario_wa}` : 'telefone oculto');
+const nomeDe = (c) => c.contato?.nome_perfil || `Cliente ${idWa(c.contato)}`;
 const nomeLoja = (id) => lojas.find((l) => l.id === id)?.nome ?? `Loja ${id}`;
 
 // ---------- Início ----------
@@ -43,7 +46,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js?v=20261221d');
+    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js?v=20261223a');
     fonte = criarAtendimentoSupabase(config);
   } else {
     fonte = criarAtendimentoDemo();
@@ -51,8 +54,8 @@ async function iniciar() {
   }
 
   const sessao = await fonte.sessao();
-  if (!sessao) return mostrarLogin();
-  $('#quem').textContent = sessao.email;
+  if (!sessao || sessao.trocarSenha) return mostrarEntrada(fonte, sessao);
+  $('#quem').textContent = sessao.nome;
   if (fonte.modo === 'real') $('#btn-sair').hidden = false;
 
   const papel = await fonte.papel().catch(() => null);
@@ -70,21 +73,6 @@ async function iniciar() {
   ligarEventos();
   await carregarLista();
   setInterval(() => { if (!document.hidden) atualizar(); }, INTERVALO);
-}
-
-function mostrarLogin() {
-  $('#tela-login').hidden = false;
-  $('#form-login').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const btn = $('#form-login button');
-    btn.disabled = true;
-    try {
-      await fonte.entrar($('#email').value.trim());
-      $('#login-msg').textContent = 'Se o e-mail estiver cadastrado, o link chega em instantes. Abra pelo mesmo navegador.';
-    } catch (e) {
-      $('#login-msg').textContent = `Não foi possível enviar: ${e.message}`;
-    } finally { btn.disabled = false; }
-  });
 }
 
 function ligarEventos() {
@@ -364,7 +352,7 @@ async function abrir(id) {
   $('#chat').hidden = false;
   $('#atendimento').classList.add('com-chat');
   $('#chat-nome').textContent = nomeDe(atual);
-  $('#chat-sub').textContent = [final4(atual.contato?.wa_id), nomeLoja(atual.loja_id)].filter(Boolean).join(' · ');
+  $('#chat-sub').textContent = [idWa(atual.contato), nomeLoja(atual.loja_id)].filter(Boolean).join(' · ');
   $('#chat-status').value = atual.status;
   $('#aviso-modelo').hidden = true;          // redesenha os campos com a cliente nova
   atualizarBotaoEnviar();
@@ -412,7 +400,7 @@ async function desenharFicha() {
       <h3>${esc(nomeDe(atual))}</h3>
       ${c.opt_out ? '<div class="alerta critico">Pediu para sair. Não mande oferta nem novidade.</div>' : ''}
       <dl>
-        <dt>WhatsApp</dt><dd>${esc(final4(c.wa_id))}</dd>
+        <dt>WhatsApp</dt><dd>${esc(idWa(c))}</dd>
         <dt>Cadastro no CRM</dt><dd class="nota">Ainda não ligado. A ligação só será feita quando a vendedora confirmar quem é a cliente.</dd>
         <dt>Janela de 24 h</dt><dd>${esc(janela)}</dd>
       </dl>

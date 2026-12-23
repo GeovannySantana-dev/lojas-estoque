@@ -1,7 +1,8 @@
 // Tela "Galeria": busca as peças e mostra fotos/vídeos; gestor e gerente cadastram e importam em lote.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarAtendimentoDemo } from './atendimento-demo.js?v=20261221d';
-import { montarGaleria, montarImportacao } from './galeria.js?v=20261221b';
+import { mostrarEntrada } from './acesso.js?v=20261223a';
+import { criarAtendimentoDemo } from './atendimento-demo.js?v=20261223a';
+import { montarGaleria, montarImportacao } from './galeria.js?v=20261223a';
 
 const $ = (s) => document.querySelector(s);
 
@@ -13,7 +14,7 @@ async function iniciar() {
   }
   let fonte;
   if (config) {
-    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js?v=20261221d');
+    const { criarAtendimentoSupabase } = await import('./atendimento-supabase.js?v=20261223a');
     fonte = criarAtendimentoSupabase(config);
   } else {
     fonte = criarAtendimentoDemo();
@@ -21,18 +22,8 @@ async function iniciar() {
   }
 
   const sessao = await fonte.sessao();
-  if (!sessao) {
-    $('#tela-login').hidden = false;
-    $('#form-login').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try {
-        await fonte.entrar($('#email').value.trim());
-        $('#login-msg').textContent = 'Se o e-mail estiver cadastrado, o link chega em instantes. Abra pelo mesmo navegador.';
-      } catch (e) { $('#login-msg').textContent = `Não foi possível enviar: ${e.message}`; }
-    });
-    return;
-  }
-  $('#quem').textContent = sessao.email;
+  if (!sessao || sessao.trocarSenha) return mostrarEntrada(fonte, sessao);
+  $('#quem').textContent = sessao.nome;
   if (fonte.modo === 'real') {
     $('#btn-sair').hidden = false;
     $('#btn-sair').addEventListener('click', async () => { await fonte.sair(); location.reload(); });

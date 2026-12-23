@@ -44,10 +44,15 @@ supabase/
     0013_clientes_rfm.sql          clientes das vendas, RFM diário, listas de pós-compra e recompra, registro de contato
     0014_nome_loja_cliente.sql     nome da loja como a cliente conhece (assinatura das mensagens sugeridas)
     0015_galeria_pecas.sql         galeria de fotos/vídeos por modelo e cor, busca por bipe ou texto, envio de mídia
+    0016_acesso_por_numero.sql     entrada por número + senha de 6 números, com trava de tentativas
+    0017_permissao_entradas.sql    permissão que faltava para o importador gravar as notas de entrada
+    0018_cliente_sem_telefone.sql  cliente que esconde o telefone (código da Meta por loja) e troca de número
   functions/
     whatsapp-webhook/         recebe as mensagens da API oficial do WhatsApp (Meta)
     sugerir/                  sugere respostas com Claude, consultando o banco com o login da vendedora
     enviar/                   envia pela API oficial a resposta que a vendedora escreveu
+    acesso/                   entrada por número, troca de senha e cadastro da equipe
+    conectar/                 liga o número da loja pela janela oficial da Meta (só gestor)
     importar-use/             lê a API da USE (lojas, saldos, produtos, vendas, notas de entrada) e grava no banco
     use-simulador/            SÓ PARA TESTE: imita a API da USE com dados fictícios (não fica publicado)
   tests/
@@ -59,11 +64,16 @@ supabase/
     conferencia.sql           mesmo esquema, para a conferência de saldo e quem pode vê-la
     entradas.sql              mesmo esquema, para a gravação das notas de entrada
     clientes.sql              mesmo esquema, para clientes, RFM e quem vê CPF e valores
+    acesso.sql                mesmo esquema, para a trava de tentativas e a senha provisória
+    entradas_importador.sql   grava notas com o papel do importador, como na rodada real
+    sem_telefone.sql          mesmo esquema, para cliente sem telefone e troca de número
     galeria.sql               mesmo esquema, para a galeria, a busca e quem cadastra fotos
 painel/                     páginas web (HTML + JS, sem build)
   index.html                painel dos gestores
   atendimento.html          tela das vendedoras (WhatsApp)
   galeria.html              galeria das peças: busca por bipe, fotos, vídeos e importação em lote
+  conectar.html             conexão do WhatsApp da loja
+publicar/empacotar.py       monta o pacote do painel e recusa se achar chave secreta
 ```
 
 ## Banco
@@ -125,6 +135,11 @@ Regra de ouro: **a IA nunca envia nada**. Ela sugere 2 ou 3 respostas quando a v
   mensagens das clientes e, no modo coexistência, as que a loja manda pelo app do celular
   (`smb_message_echoes`). Mensagem repetida é ignorada; número que não é de nenhuma loja só vai para o log.
   Publicar com *Verify JWT* desligado (quem protege é a assinatura).
+- **Cliente sem telefone**: quem usa nome de usuário no WhatsApp pode chegar sem número, só com um código da Meta
+  (BSUID) que vale para uma empresa. Ele fica em `contato_bsuid`, por loja, e só o servidor o lê; o `enviar` usa o
+  telefone quando existe e, sem ele, o código (campo `recipient`). Se depois o telefone aparecer no mesmo aviso, a
+  conversa se junta. Aviso de troca de número atualiza o contato sem virar mensagem; se o número era de outra
+  cliente, as conversas não se misturam e o pedido de saída do número continua valendo.
 - **Sugerir** (`functions/sugerir`): modelo `claude-sonnet-5-5` (troque com o segredo `MODELO_SUGESTAO`),
   esforço baixo, saída em JSON, *fallback* do servidor ligado (`fallbacks: "default"`) para o caso de recusa,
   e cache do texto fixo. A IA só cita preço, tamanho e estoque que vieram das consultas ao banco, feitas
@@ -336,10 +351,27 @@ Fotos e vídeos ficam no Storage do Supabase (pasta privada `pecas`) e a tabela 
 - **No Atendimento**: botão **Fotos da peça** abre a galeria e **Mandar** envia a foto/vídeo na conversa pela API
   oficial (função `enviar` com `midia_id`: a Meta baixa por um link assinado de 1 hora). Só dentro das 24 horas.
 
+## Acesso da equipe (número + senha de 6 números)
+
+- Gerentes e vendedoras entram com um número que começa pelo dígito da loja (101, 102... e 201, 202...).
+  Gestores entram pelo link no e-mail.
+- O gestor cadastra na aba **Equipe**. A senha provisória é sorteada no servidor e aparece uma vez; no primeiro
+  acesso a pessoa cria a dela. Até trocar, ou se for desligada, o banco não mostra nada (`papel_atual()` nulo).
+- 5 erros seguidos travam o número por 5 minutos, depois 10, 20, 40 e 60.
+- A senha real no Auth é um HMAC da senha de 6 números com um segredo que só o servidor lê, então não dá para
+  tentar senhas direto no Auth, sem passar pela trava.
+- Telas de exemplo: `index.html?demo&entrar` e `?demo&trocar`.
+
+## Publicar o painel
+
+O painel é estático. `python publicar/empacotar.py` monta um zip com as páginas, o `config.js` (só a chave pública)
+e os cabeçalhos de segurança, pronto para uma hospedagem como a Cloudflare Pages. Recusa se achar algo com cara de
+chave secreta.
+
 ## Próximos passos
 
 1. Acompanhar as primeiras rodadas diárias e o gasto de créditos no portal da USE.
-2. Ligar o painel ao banco: expor o esquema, cadastrar os gestores e hospedar a página.
+2. Cadastrar as gerentes e vendedoras para usarem o painel publicado.
 3. Recalcular o custo congelado das vendas quando um gestor completar o frete de uma compra antiga.
 4. Conferência de saldo: combinar com as gerentes o que fazer com os saldos negativos do PDV e
    separar o que é transferência entre lojas.

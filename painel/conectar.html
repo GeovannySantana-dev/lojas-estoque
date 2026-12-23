@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Conectar WhatsApp · Lojas</title>
+  <link rel="stylesheet" href="style.css?v=20261223a">
+</head>
+<body>
+  <header class="topo">
+    <a class="marca" href="index.html"><span class="marca-nome">vitrine</span><span class="marca-sub">lojas</span></a>
+    <nav class="topo-nav" aria-label="Telas">
+      <a href="index.html">Painel</a><a href="atendimento.html">Atendimento</a><a href="galeria.html">Galeria</a>
+    </nav>
+    <div class="topo-dir"><span id="quem" class="quem"></span></div>
+  </header>
+  <section id="tela-login" class="cartao login" hidden>
+    <p class="sobre">Conectar WhatsApp</p>
+    <h2>Só para gestores.</h2>
+    <div id="entrada"></div>
+  </section>
+  <section id="tela-negada" class="cartao" hidden><h2>Sem acesso</h2><p>Só o gestor conecta o número da loja.</p></section>
+  <main id="tela-conectar" class="cartao" hidden>
+    <p class="sobre">WhatsApp da loja</p>
+    <h2>Conectar o número ao sistema</h2>
+    <p>O número continua funcionando no celular da loja. Tenha o celular na mão, com o WhatsApp Business atualizado.</p>
+    <ul>
+      <li>Listas de transmissão param: as antigas ficam só para leitura.</li>
+      <li>WhatsApp Web e outros aparelhos desconectam e precisam ser ligados de novo.</li>
+    </ul>
+    <p><strong>Na janela da Meta, escolha a opção de usar o número que já está no aplicativo WhatsApp Business.</strong></p>
+    <label for="loja">Loja</label>
+    <select id="loja"></select>
+    <p><label><input type="checkbox" id="ciente"> Estou com o celular da loja e entendi o que muda</label></p>
+    <button id="btn-conectar" class="btn" disabled>Conectar WhatsApp</button>
+    <div id="msg" class="msg" role="status"></div>
+  </main>
+  <script type="module" src="conectar.js?v=20261223a"></script>
+</body>
+</html>

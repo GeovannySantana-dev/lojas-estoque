@@ -1,6 +1,7 @@
 // Atendimento com dados reais (Supabase, esquema "lojas").
 // Cada vendedora só enxerga as conversas da própria loja: quem decide é o banco (RLS).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { criarAcesso } from './acesso.js?v=20261223a';
 
 function checar({ data, error }) {
   if (error) throw new Error(error.message);
@@ -23,21 +24,12 @@ export function criarAtendimentoSupabase({ url, chavePublica }) {
 
   return {
     modo: 'real',
-    async sessao() {
-      const { data } = await sb.auth.getSession();
-      return data.session ? { email: data.session.user.email } : null;
-    },
-    async entrar(email) {
-      checar(await sb.auth.signInWithOtp({
-        email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
-      }));
-    },
-    async sair() { await sb.auth.signOut(); },
+    ...criarAcesso(sb),
     async papel() { return checar(await sb.rpc('papel_atual')); },
     async lojas() { return checar(await sb.from('loja').select('id, nome').eq('ativa', true).order('id')); },
     async conversas() {
       const linhas = checar(await sb.from('conversa')
-        .select('id, loja_id, status, nao_lidas, ultima_msg_em, ultima_msg_cliente_em, contato(id, nome_perfil, wa_id, opt_out)')
+        .select('id, loja_id, status, nao_lidas, ultima_msg_em, ultima_msg_cliente_em, contato(id, nome_perfil, wa_id, usuario_wa, opt_out)')
         .order('ultima_msg_em', { ascending: false }).limit(200));
       if (!linhas.length) return [];
       // Prévia: última mensagem de cada conversa (uma consulta só).

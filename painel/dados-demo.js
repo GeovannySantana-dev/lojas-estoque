@@ -2,6 +2,7 @@
 // Imita as mesmas visões do Supabase: lucro_realizado_dia, margem_sku, giro_sku,
 // compra_resumo, importacao, parametro e a conferência de saldo. Nada aqui é real.
 
+import { equipeDemo } from './equipe.js?v=20261223a';
 function sorteio(semente) {           // gerador determinístico: a demo é sempre igual
   let a = semente >>> 0;
   return () => {
@@ -85,7 +86,7 @@ export function criarDemo() {
   const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
   const escolhe = (lista) => lista[Math.floor(r() * lista.length)];
 
-  const lojas = [{ id: 1, nome: 'Loja Centro (fictícia)', nome_cliente: 'Loja Exemplo Centro' }, { id: 2, nome: 'Loja Shopping (fictícia)', nome_cliente: 'Loja Exemplo Shopping' }];
+  const lojas = [{ id: 1, nome: 'Loja Centro (fictícia)', nome_cliente: 'Loja Exemplo Centro', prefixo_usuario: 1}, { id: 2, nome: 'Loja Shopping (fictícia)', nome_cliente: 'Loja Exemplo Shopping', prefixo_usuario: 2}];
   const marcas = ['Marca Aurora', 'Marca Brisa', 'Marca Coral', 'Marca Duna'];
   const fornecedores = [
     { id: 1, nome: 'Confecção Exemplo Brás', uf: 'SP' },
@@ -191,7 +192,15 @@ export function criarDemo() {
 
   return {
     modo: 'demo',
-    async sessao() { return { email: `${papel}@exemplo.invalid` }; },
+    // ?demo&entrar mostra a tela de entrada; ?demo&trocar, a criação da senha.
+    async sessao() {
+      const q = new URLSearchParams(location.search);
+      return q.has('entrar') ? null : { nome: `${papel} de exemplo`, trocarSenha: q.has('trocar') };
+    },
+    async entrarNumero() { throw new Error('Demonstração: a entrada não funciona aqui.'); },
+    async trocarSenha() { throw new Error('Demonstração: a troca não funciona aqui.'); },
+    async entrar() {},
+    ...equipeDemo(),
     async papel() { return papel; },
     async clientes() { return cli.clientes; },
     async itensCliente(ids) { const s = new Set(ids); return cli.itens.filter((i) => s.has(i.cliente_id)); },

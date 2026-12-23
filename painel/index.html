@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Painel dos gestores · Lojas</title>
-  <link rel="stylesheet" href="style.css?v=20261221c">
+  <link rel="stylesheet" href="style.css?v=20261223a">
 </head>
 <body>
   <header class="topo">
@@ -25,13 +25,7 @@
   <section id="tela-login" class="cartao login" hidden>
     <p class="sobre">Painel das lojas</p>
     <h2>Bem-vindo de volta.</h2>
-    <p>Digite seu e-mail e enviamos um link de acesso. Só entra quem já foi cadastrado nas lojas.</p>
-    <form id="form-login">
-      <label for="email">E-mail</label>
-      <input id="email" type="email" required autocomplete="email">
-      <button type="submit" class="btn">Enviar link de acesso</button>
-    </form>
-    <p id="login-msg" class="msg" role="status"></p>
+    <div id="entrada"></div>
     <p class="rodape-login">Acesso restrito à equipe das lojas</p>
   </section>
 
@@ -40,51 +34,54 @@
     <p>Seu usuário ainda não tem um papel nas lojas. Peça a um gestor para cadastrar você.</p>
   </section>
 
-  <div id="cabeca" class="cabeca" hidden>
-    <p class="sobre">Painel dos gestores</p>
-    <h1>Como estão as lojas</h1>
-  </div>
-
-  <main id="painel" hidden>
-    <nav class="abas" role="tablist">
+  <main id="painel" class="casca" hidden>
+    <nav class="abas" role="tablist" aria-label="Seções do painel" aria-orientation="vertical">
+      <span class="abas-grupo" role="presentation">Visão geral</span>
       <button role="tab" data-aba="resumo" aria-selected="true">Resumo</button>
       <button role="tab" data-aba="clientes">Clientes</button>
+      <span class="abas-grupo" role="presentation">Produtos</span>
       <button role="tab" data-aba="estoque">Estoque e giro</button>
       <button role="tab" data-aba="lucro">Lucro por produto</button>
       <button role="tab" data-aba="margem">Margem por produto</button>
+      <span class="abas-grupo" role="presentation">Controle</span>
       <button role="tab" data-aba="conferencia">Conferência de saldo</button>
       <button role="tab" data-aba="compras">Compras <span id="pend" class="contador" hidden></span></button>
       <button role="tab" data-aba="importacoes">Importações do PDV</button>
+      <button role="tab" data-aba="equipe">Equipe</button>
     </nav>
 
-    <div class="filtros">
-      <label>Loja
-        <select id="f-loja"><option value="">Todas</option></select>
-      </label>
-      <label data-so="resumo lucro">Período
-        <select id="f-periodo">
-          <option value="7">Últimos 7 dias</option>
-          <option value="30" selected>Últimos 30 dias</option>
-          <option value="90">Últimos 90 dias</option>
-        </select>
-      </label>
-      <label data-so="conferencia">Dia
-        <select id="f-dia"></select>
-      </label>
-      <label data-so="estoque lucro margem conferencia clientes">Buscar
-        <input id="f-busca" type="search" placeholder="Produto, marca ou referência">
-      </label>
-      <label data-so="estoque">Situação
-        <select id="f-situacao">
-          <option value="">Todas</option>
-          <option value="parado">Parado (60+ dias sem venda)</option>
-          <option value="acabando">Acabando (menos de 15 dias)</option>
-          <option value="excesso">Excesso (mais de 120 dias)</option>
-        </select>
-      </label>
-      <label data-so="margem">Meta de margem
-        <span class="com-sufixo"><input id="f-meta" type="number" min="0" max="95" step="1" value="50"> %</span>
-      </label>
+    <div class="conteudo">
+    <div id="cabeca" class="cabeca" hidden>
+      <h1>Como estão as lojas</h1>
+      <div class="filtros">
+        <label>Loja
+          <select id="f-loja"><option value="">Todas</option></select>
+        </label>
+        <label data-so="resumo lucro">Período
+          <select id="f-periodo">
+            <option value="7">Últimos 7 dias</option>
+            <option value="30" selected>Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+          </select>
+        </label>
+        <label data-so="conferencia">Dia
+          <select id="f-dia"></select>
+        </label>
+        <label data-so="estoque lucro margem conferencia clientes">Buscar
+          <input id="f-busca" type="search" placeholder="Produto, marca ou referência">
+        </label>
+        <label data-so="estoque">Situação
+          <select id="f-situacao">
+            <option value="">Todas</option>
+            <option value="parado">Parado (60+ dias sem venda)</option>
+            <option value="acabando">Acabando (menos de 15 dias)</option>
+            <option value="excesso">Excesso (mais de 120 dias)</option>
+          </select>
+        </label>
+        <label data-so="margem">Meta de margem
+          <span class="com-sufixo"><input id="f-meta" type="number" min="0" max="95" step="1" value="50"> %</span>
+        </label>
+      </div>
     </div>
 
     <section id="aba-resumo" class="aba"></section>
@@ -95,9 +92,11 @@
     <section id="aba-compras" class="aba" hidden></section>
     <section id="aba-importacoes" class="aba" hidden></section>
     <section id="aba-clientes" class="aba" hidden></section>
+    <section id="aba-equipe" class="aba" hidden></section>
+    </div>
   </main>
 
   <div id="dica" class="dica" role="tooltip" hidden></div>
-  <script type="module" src="app.js?v=20261221d"></script>
+  <script type="module" src="app.js?v=20261223a"></script>
 </body>
 </html>

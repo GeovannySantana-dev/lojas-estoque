@@ -1,6 +1,7 @@
 // Dados reais: Supabase, esquema "lojas". Tudo passa pelas políticas do banco
 // (RLS): este arquivo não decide quem vê custo, o banco decide.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { criarAcesso } from './acesso.js?v=20261223a';
 
 function checar({ data, error }) {
   if (error) throw new Error(error.message);
@@ -22,19 +23,9 @@ export function criarSupabase({ url, chavePublica }) {
 
   return {
     modo: 'real',
-    async sessao() {
-      const { data } = await sb.auth.getSession();
-      return data.session ? { email: data.session.user.email } : null;
-    },
-    // Link de acesso por e-mail. Só entra quem já foi cadastrado (shouldCreateUser: false).
-    async entrar(email) {
-      checar(await sb.auth.signInWithOtp({
-        email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
-      }));
-    },
-    async sair() { await sb.auth.signOut(); },
+    ...criarAcesso(sb),
     async papel() { return checar(await sb.rpc('papel_atual')); },
-    async lojas() { return tudo('loja', 'id, nome, nome_cliente', (q) => q.eq('ativa', true).order('id')); },
+    async lojas() { return tudo('loja', 'id, nome, nome_cliente, prefixo_usuario', (q) => q.eq('ativa', true).order('id')); },
     async parametros() {
       const linhas = await tudo('parametro', 'chave, valor');
       return Object.fromEntries(linhas.map((p) => [p.chave, Number(p.valor)]));

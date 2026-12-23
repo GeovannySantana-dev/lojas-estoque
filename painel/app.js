@@ -1,6 +1,8 @@
 // Painel dos gestores. Sem build: abre direto no navegador.
 // Sem config.js (ou com ?demo na URL) usa dados fictícios.
-import { criarDemo } from './dados-demo.js?v=20261221d';
+import { criarDemo } from './dados-demo.js?v=20261223a';
+import { mostrarEntrada } from './acesso.js?v=20261223a';
+import { desenharEquipe } from './equipe.js?v=20261223a';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -33,6 +35,12 @@ async function ler(chave, fn) {
 }
 
 // ---------- Início ----------
+// O PDV manda "EMPRESA - LOJA 01 - MATRIZ"; na tela basta "Loja 01 · Matriz".
+function nomeCurto(nome) {
+  const m = String(nome ?? '').match(/loja\s*\d+.*/i);
+  return m ? m[0].toLocaleLowerCase('pt-BR').replace(/\s+-\s+/g, ' · ').replace(/(^|· )(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('pt-BR')) : nome;
+}
+
 async function iniciar() {
   const demo = new URLSearchParams(location.search).has('demo');
   let config = null;
@@ -40,7 +48,7 @@ async function iniciar() {
     try { config = (await import('./config.js')).default; } catch { config = null; }
   }
   if (config) {
-    const { criarSupabase } = await import('./dados-supabase.js?v=20261221d');
+    const { criarSupabase } = await import('./dados-supabase.js?v=20261223a');
     fonte = criarSupabase(config);
   } else {
     fonte = criarDemo();
@@ -48,8 +56,8 @@ async function iniciar() {
   }
 
   const sessao = await fonte.sessao();
-  if (!sessao) return mostrarLogin();
-  $('#quem').textContent = sessao.email;
+  if (!sessao || sessao.trocarSenha) return mostrarEntrada(fonte, sessao);
+  $('#quem').textContent = sessao.nome;
   if (fonte.modo === 'real') $('#btn-sair').hidden = false;
 
   let papel;
@@ -59,34 +67,19 @@ async function iniciar() {
 
   // Parâmetros e despesas são só dos gestores: para os demais o banco devolve vazio.
   [lojas, parametros, despesas] = await Promise.all([fonte.lojas(), fonte.parametros(), fonte.despesas()]);
+  lojas = lojas.map((l) => ({ ...l, nome: nomeCurto(l.nome) }));
   $('#f-loja').insertAdjacentHTML('beforeend', lojas.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join(''));
   $('#painel').hidden = false;
   $('#cabeca').hidden = false;
   ligarEventos();
   if (papel !== 'gestor') {
     $$('.abas button').forEach((b) => { b.hidden = b.dataset.aba !== 'clientes'; });
-    $('#cabeca .sobre').textContent = 'Painel da loja';
+    $('#painel').classList.add('sem-menu');
     trocarAba('clientes');
     return;
   }
   trocarAba('resumo');
   atualizarPendentes();
-}
-
-function mostrarLogin() {
-  $('#tela-login').hidden = false;
-  $('#form-login').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const msg = $('#login-msg');
-    const btn = $('#form-login button');
-    btn.disabled = true;
-    try {
-      await fonte.entrar($('#email').value.trim());
-      msg.textContent = 'Se o e-mail estiver cadastrado, o link chega em instantes. Abra-o neste mesmo navegador.';
-    } catch (e) {
-      msg.textContent = `Não foi possível enviar: ${e.message}`;
-    } finally { btn.disabled = false; }
-  });
 }
 
 function mostrarErroGeral(e) {
@@ -99,7 +92,7 @@ function ligarEventos() {
   $('#f-busca').addEventListener('input', desenhar);
   $('#f-meta').addEventListener('input', desenhar);
   $('#btn-sair').addEventListener('click', async () => { await fonte.sair(); location.reload(); });
-  window.addEventListener('resize', () => { if (abaAtual === 'resumo') desenhar(); });
+  window.addEventListener('resize', () => { if (abaAtual === 'resumo' || abaAtual === 'conferencia') desenhar(); });
 }
 
 function trocarAba(aba) {
@@ -107,8 +100,9 @@ function trocarAba(aba) {
   $$('.abas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aba === aba)));
   $$('.aba').forEach((s) => { s.hidden = s.id !== `aba-${aba}`; });
   $$('.filtros [data-so]').forEach((l) => { l.hidden = !l.dataset.so.split(' ').includes(aba); });
-  $('#f-loja').closest('label').hidden = aba === 'importacoes' || aba === 'margem'   // margem é do catálogo, não por loja
+  $('#f-loja').closest('label').hidden = aba === 'importacoes' || aba === 'equipe' || aba === 'margem'   // margem é do catálogo, não por loja
     || papelAtual !== 'gestor';                                                    // os demais só veem a própria loja
+  $('.filtros').style.display = $$('.filtros label').some((l) => !l.hidden) ? '' : 'none';
   $('#f-busca').placeholder = aba === 'clientes' ? 'Nome ou telefone' : 'Produto, marca ou referência';
   desenhar();
 }
@@ -116,7 +110,7 @@ function trocarAba(aba) {
 const TITULOS = {
   resumo: 'Como estão as lojas', estoque: 'O que tem na prateleira', lucro: 'Quanto cada modelo rende',
   margem: 'Margem de cada produto', conferencia: 'O saldo bateu?', compras: 'Compras e custos de chegada', importacoes: 'Leituras do PDV',
-  clientes: 'Quem chamar hoje',
+  clientes: 'Quem chamar hoje', equipe: 'Equipe das lojas',
 };
 
 // No celular as tabelas viram cartões: cada célula leva o nome da sua coluna.
@@ -133,8 +127,10 @@ function rotularTabelas(el) {
   });
 }
 
-async function desenhar() {
+// manter: true guarda a rolagem das listas e tabelas (abrir uma linha, marcar "já chamei").
+async function desenhar({ manter } = {}) {
   const alvo = $(`#aba-${abaAtual}`);
+  const rolagem = manter === true ? $$('.tabela-wrap, .cl-lista', alvo).map((e) => e.scrollTop) : [];
   $('#cabeca h1').textContent = TITULOS[abaAtual];
   try {
     if (abaAtual === 'resumo') await desenharResumo(alvo);
@@ -145,7 +141,9 @@ async function desenhar() {
     if (abaAtual === 'compras') await desenharCompras(alvo);
     if (abaAtual === 'importacoes') await desenharImportacoes(alvo);
     if (abaAtual === 'clientes') await desenharClientes(alvo);
+    if (abaAtual === 'equipe') await desenharEquipe(alvo, { fonte, lojas, aoDesenhar: rotularTabelas });
     rotularTabelas(alvo);
+    if (rolagem.length) $$('.tabela-wrap, .cl-lista', alvo).forEach((e, i) => { e.scrollTop = rolagem[i] ?? 0; });
   } catch (e) {
     alvo.innerHTML = `<div class="erro">Erro ao ler o banco: ${esc(e.message)}</div>`;
   }
@@ -210,6 +208,7 @@ async function desenharResumo(alvo) {
       ${bloco('Lucro real', reais0(real), faltaDespesa ? 'falta cadastrar as despesas de alguma loja' : `${pct(receita ? real / receita : null)} da receita, depois de impostos, cartão, ICMS/frete e despesas fixas`, { destaque: true })}
     </div>
     ${semCusto ? `<p class="erro">${fmtN.format(semCusto)} ${semCusto === 1 ? 'item vendido está' : 'itens vendidos estão'} sem custo de chegada (peça sem compra registrada). O lucro desses itens aparece igual à receita: confira as compras.</p>` : ''}
+    <div class="lado">
     <div class="painel-caixa">
       <div class="caixa-topo">
         <h3>Lucro bruto por dia</h3>
@@ -218,7 +217,7 @@ async function desenharResumo(alvo) {
       <div id="grafico-wrap"></div>
       <div id="tabela-dias" hidden></div>
     </div>
-    <div class="duas">
+    <div class="pilha">
       <div class="painel-caixa" id="g-receita-loja">
         <h3>Receita por loja</h3>
         ${barrasH(porLoja, { valor: (l) => l.receita, nome: (l) => l.nome, rotulo: (l) => reais0(l.receita), aria: 'Receita por loja' })}
@@ -229,6 +228,8 @@ async function desenharResumo(alvo) {
           rotulo: (l) => `${reais0(l.real)}<small>${pct(l.receita ? l.real / l.receita : null)} da receita</small>`, aria: 'Lucro real por loja' })}
       </div>
     </div>
+    </div>
+    <div class="lado">
     <div class="painel-caixa">
       <h3>Por loja</h3>
       <div class="tabela-wrap"><table>
@@ -239,13 +240,14 @@ async function desenharResumo(alvo) {
       </table></div>
       ${explica(`Despesas = impostos e cartão sobre a venda, ICMS e frete sobre o custo, e a parte das despesas fixas (aluguel, salários…) dos dias do período. Origem dos valores: ${esc(despesas[0]?.referencia ?? 'não cadastrada')}.`)}
     </div>
-    <div class="blocos">
+    <div class="blocos pilha">
       ${bloco('Peças em estoque', fmtN.format(pecas), estoque[0] ? `saldo do PDV em ${dataBR(estoque[0].saldo_em)}` : 'sem saldo importado')}
       ${bloco('Estoque a custo', reais0(valorCusto), 'custo de chegada')}
       ${bloco('Estoque a preço de venda', reais0(valorVenda), valorCusto ? `${(valorVenda / valorCusto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}× o custo` : '')}
+    </div>
     </div>`;
 
-  graficoBarras($('#grafico-wrap'), serie);
+  graficoBarras($('#grafico-wrap'), serie, { altura: 320 });
   const dicaLoja = (l) => `<b>${esc(l.nome)}</b>
     <div class="l"><span>Receita</span><span>${reais0(l.receita)}</span></div>
     <div class="l"><span>Lucro bruto</span><span>${reais0(l.lucro)}</span></div>
@@ -299,10 +301,10 @@ function ligarDicaH(wrap, itens, dica) {
 }
 
 // Colunas de uma série só (sem legenda); dica ao passar o mouse ou tocar.
-function graficoBarras(wrap, serie, { valor = (d) => d.lucro, dica = dicaDia, aria = 'Lucro bruto por dia', moeda = true } = {}) {
+function graficoBarras(wrap, serie, { valor = (d) => d.lucro, dica = dicaDia, aria = 'Lucro bruto por dia', moeda = true, altura = 240 } = {}) {
   serie = serie.map((d) => ({ ...d, v: valor(d) }));
   const L = Math.max(wrap.clientWidth || 600, 320);
-  const A = 240;
+  const A = altura;
   const m = { e: 64, d: 8, t: 10, b: 24 };
   const w = L - m.e - m.d; const h = A - m.t - m.b;
   const max = Math.max(0, ...serie.map((d) => d.v));
@@ -330,7 +332,7 @@ function graficoBarras(wrap, serie, { valor = (d) => d.lucro, dica = dicaDia, ar
     return `<path class="barra neg" data-i="${i}" d="M${x},${y0} V${y1 - rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 - rr} V${y0} Z"/>`;
   }).join('');
 
-  wrap.innerHTML = `<svg class="grafico" viewBox="0 0 ${L} ${A}" role="img" aria-label="${esc(aria)}">
+  wrap.innerHTML = `<svg class="grafico" style="height:${A}px" viewBox="0 0 ${L} ${A}" role="img" aria-label="${esc(aria)}">
     ${marcas.map((v) => `<line class="${v === 0 ? 'linha-zero' : 'linha-grade'}" x1="${m.e}" x2="${L - m.d}" y1="${y(v)}" y2="${y(v)}"/>
       <text class="eixo" x="${m.e - 8}" y="${y(v) + 4}" text-anchor="end">${moeda ? compacto(v) : fmtN.format(v)}</text>`).join('')}
     ${serie.map((d, i) => (i % cadaRotulo === 0 ? `<text class="eixo" x="${m.e + i * largura + largura / 2}" y="${A - 6}" text-anchor="middle">${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</text>` : '')).join('')}
@@ -414,7 +416,8 @@ async function desenharEstoque(alvo) {
 
   const parados = lista.filter((g) => g.sit.chave === 'parado');
   alvo.innerHTML = `
-    <div class="blocos">
+    <div class="lado inverso">
+    <div class="blocos pilha">
       ${bloco('Peças', fmtN.format(lista.reduce((t, g) => t + g.saldo, 0)), `${lista.length} produtos por loja`)}
       ${bloco('Valor a custo', reais0(lista.reduce((t, g) => t + g.valorCusto, 0)), '')}
       ${bloco('Parado há 60+ dias', reais0(parados.reduce((t, g) => t + g.valorCusto, 0)), `${parados.length} ${parados.length === 1 ? 'produto' : 'produtos'}, a custo`)}
@@ -423,6 +426,7 @@ async function desenharEstoque(alvo) {
       <h3>Dinheiro parado na prateleira</h3>
       <p class="nota">Valor a custo do estoque em cada situação.</p>
       ${barrasH(porSit, { valor: (d) => d.custo, nome: (d) => d.nome, rotulo: (d) => `${reais0(d.custo)}<small>${fmtN.format(d.pecas)} peças</small>`, aria: 'Valor a custo por situação' })}
+    </div>
     </div>
     <div class="painel-caixa">
       <h3>Produto a produto</h3>
@@ -448,7 +452,7 @@ async function desenharEstoque(alvo) {
     <div class="l"><span>Peças</span><span>${fmtN.format(d.pecas)}</span></div>
     <div class="l"><span>Produtos por loja</span><span>${fmtN.format(d.produtos)}</span></div>`);
   $$('tr.grupo', alvo).forEach((tr) => {
-    const alternar = () => { abertos.has(tr.dataset.k) ? abertos.delete(tr.dataset.k) : abertos.add(tr.dataset.k); desenhar(); };
+    const alternar = () => { abertos.has(tr.dataset.k) ? abertos.delete(tr.dataset.k) : abertos.add(tr.dataset.k); desenhar({ manter: true }); };
     tr.addEventListener('click', alternar);
     tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternar(); } });
   });
@@ -867,7 +871,7 @@ async function desenharClientes(alvo) {
       style="--forca:${forca}%" aria-label="Recência ${NOMES_R[r - 1]}, ${NOMES_F[f - 1]} compras: ${n} clientes">${n ? fmtN.format(n) : ''}</button>`;
   };
   const acoes = (c, tipo, texto) => `<div class="cl-acoes">
-      <a class="btn" href="${esc(linkWa(c, texto))}" target="_blank" rel="noopener">Abrir no WhatsApp</a>
+      <a class="btn" href="${esc(linkWa(c, texto))}" target="_blank" rel="noopener">WhatsApp</a>
       <button class="btn btn-sec" data-acao="feito" data-id="${c.cliente_id}" data-tipo="${tipo}">Já chamei</button>
       <button class="btn-link" data-acao="sair" data-id="${c.cliente_id}">Não quer receber</button></div>`;
   const nomeLoja = (id) => esc(lojas.find((l) => Number(l.id) === Number(id))?.nome ?? '');
@@ -994,7 +998,7 @@ async function desenharClientes(alvo) {
         await fonte.naoContatar(id, acao === 'sair');
         c.nao_contatar = acao === 'sair';
       }
-      desenhar();
+      desenhar({ manter: true });
     } catch (e) {
       b.disabled = false;
       alert(`Não foi possível salvar: ${e.message}`);
